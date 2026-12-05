@@ -1028,6 +1028,7 @@ function statusBlockFor(o, key, opts){
   /* Corrosion: "The user may Poison and Badly Poison Steel and Poison-Type Pokemon" */
   const ty = (opts && opts.corrosion && (key === "poisoned" || key === "badlyPoisoned")) ? "" : statusTypeImmunity(o, key);
   if(ty) return ty;
+  if(key === "infatuation" && typeof auraUsable === "function" && auraUsable(o, "Love")) return "Love Aura";
   if(!(opts && opts.mold)) try{
     const v = statusVeiledBy(o, key)[0];
     if(v) return `${v.veil.name}${v.self ? "" : ` (${v.who})`}`;
@@ -5723,6 +5724,8 @@ function itemFreqForKey(key){
   if(kind==="item") return "Scene";
   // Augmentations: Reflex Points, Dermal Plating, Camouflage, Emergency Reactivation are Scene; Medical Nanobots daily
   if(kind==="aug") return "Scene";
+  // Legendary Aura AP and the once-a-Scene Features an Aura lends (Creativity, Heroism…)
+  if(kind==="aura") return "Scene";
   if(kind==="augday") return "Daily";
   // ...and its Daily cousin (the Tera Orb's one Terastallization a day)
   if(kind==="dayitem") return "Daily";
@@ -21969,6 +21972,7 @@ function renderMonBuild(root, p, sp){
   idc.append(unownLetterControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(cosmeticFormControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(wishiwashiFormeControl(p, sp, ()=>{ save(); refreshMon(p); }));
+  idc.append(meloettaFormeControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(commanderControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(xpRow(p));
   if(nat) idc.append(el("div",{class:"small muted",style:"margin:6px 0"},
@@ -22008,6 +22012,7 @@ function renderMonBuild(root, p, sp){
   sc.append(el("h3",{},"Stat Allocation",
     isMomSpecies(p.species) ? el("span",{class:"muted small"},"auto-assigned — locked") : ptBudgetText(d)));
   sc.append(monStatGrid(p));
+  { const mg = meloettaRestingGrid(p); if(mg) sc.append(mg); }   // 🎵 Meloetta's other Forme
   sc.append(el("div",{class:"derived",id:"monDerived",style:"margin-top:12px"}));
   fillMonDerived(p);
   root.append(sc);
@@ -22595,6 +22600,7 @@ function aurasCard(p, sp, rerender){
   card.append(rules);
   if(!p.auras.length) card.append(el("span",{class:"muted small"},"none — tap “+ add” to give this legendary its Domains."));
   p.auras.forEach((an,i)=>card.append(auraRow(an, ()=>{ p.auras.splice(i,1); delete p.auraActive[auraKey(an)]; rr(); }, p, rr)));
+  { const act = auraActionsNode(p, rr, ()=>{}); if(act) card.append(act); }   // v756: what the active Auras let it DO
   return card;
 }
 function addAura(p, rerender){
@@ -22605,6 +22611,284 @@ function addAura(p, rerender){
   openPicker("Add a Legendary Aura", names, name=>{
     if(!p.auras.some(a=>auraKey(a)===auraKey(name))){ p.auras.push(name); rr(); }
   });
+}
+/* ===================================================================
+   AURA AUTOMATION (v756)
+   The Auras that hand a Legendary a Trainer's Features ("may use the Coordinator, Musician … Features,
+   possess AP equal to 3 + (Possessor level / 5)") and the ones that bite whoever HITS the Possessor.
+   · Aura AP / once-a-Scene pips live in p.uses under "aura:…" keys, so End Scene clears them like any
+     other Scene Frequency (itemFreqForKey), and the panel has its own ↺ for an encounter that never
+     passes through End Scene.
+   · Creativity's Battle Effects ride the Move roll itself (creativityRollPanel inside openMoveRoll):
+     Reliable Performance turns the Accuracy d20 into a 10, Rule of Cool widens the Crit Range by 3,
+     Coordinator re-rolls the damage with the same Accuracy dice, Nuanced Performance hands a missed
+     Move's use back. Fabulous Max / Gleeful Steps / Macho Charge are board moves the GM makes, so they
+     are spent and announced in the feed.
+   · On-hit Auras (Peace, Love, Pathogen, Death, Knowledge, Equilibrium) fire from the 🎯 Apply-hit
+     widget per target (auraOnHit), the one place that knows attacker, victim, Move and damage.
+=================================================================== */
+const AURA_AP_KEY = "aura:ap";
+function auraUsable(p, name){
+  return !!p && ownerAuraActive(p, name) && !(Array.isArray(p.statuses) && p.statuses.includes("stripped"));
+}
+function auraAPMax(p){ return 3 + Math.floor(((p && p.level) || 1) / 5); }
+function auraAPLeft(p){ return Math.max(0, auraAPMax(p) - (((p && p.uses) || {})[AURA_AP_KEY] || 0)); }
+function auraAPSpend(p, n){
+  if(!n) return true;
+  if(auraAPLeft(p) < n){ toast(`Needs ${n} Aura AP — only ${auraAPLeft(p)} left`); return false; }
+  p.uses = p.uses || {}; p.uses[AURA_AP_KEY] = (p.uses[AURA_AP_KEY] || 0) + n;
+  return true;
+}
+/* "You may activate X only once per Pokemon per Scene" — one pip per Feature */
+function auraOnceKey(feat){ return "aura:" + String(feat).toLowerCase(); }
+function auraOnceLeft(p, feat, max){ return Math.max(0, (max || 1) - (((p && p.uses) || {})[auraOnceKey(feat)] || 0)); }
+function auraOnceSpend(p, feat, max){
+  if(auraOnceLeft(p, feat, max) <= 0){ toast(`${feat}: already used this Scene`); return false; }
+  p.uses = p.uses || {}; p.uses[auraOnceKey(feat)] = (p.uses[auraOnceKey(feat)] || 0) + 1;
+  return true;
+}
+function auraResetScene(p){
+  if(!p || !p.uses) return;
+  Object.keys(p.uses).forEach(k => { if(k.startsWith("aura:")) delete p.uses[k]; });
+}
+/* a Move's Contest Type, read off "Cool - Attention Grabber" */
+function moveContestType(m){
+  const t = String((m && m.contest) || "").split(" - ")[0].trim().toLowerCase();
+  return ["cool","beauty","cute","smart","tough"].includes(t) ? t : "";
+}
+/* Creativity's four keyword Features: what each does on the battlefield */
+const CREATIVITY_KEYWORD_FEATS = {
+  beauty: { feat:"Fabulous Max",  icon:"\u{1F48E}", text:m => /\b(burst|blast|cone)\b/i.test(String(m.range || ""))
+              ? "the Move's area grows by 1 (nobody is hit twice)" : (/melee/i.test(String(m.range || "")) ? "the Move gains Burst 1" : "the Move gains Blast 2") },
+  cute:   { feat:"Gleeful Steps", icon:"\u{1F380}", text:() => "after the attack resolves, the user may shift up to half its Movement" },
+  tough:  { feat:"Macho Charge",  icon:"\u{1F4AA}", text:() => "every target hit is pushed 3 m away from the user" },
+  smart:  { feat:"Calculated Assault", icon:"\u{1F9E0}", text:() => "" },
+};
+/* The Creativity strip on a Move roll. `hooks` = { reroll(), refund(), hasRolled() } from openMoveRoll.
+   Returns { node, reliable, cool, accBonus, commit() } — commit() pays for the ticked boxes the first
+   time the dice actually go, exactly like the Gem / Z-Crystal boxes. */
+function creativityRollPanel(p, m, hooks){
+  const st = { reliable:false, cool:false, kw:false, calcMode:"self", accBonus:0, node:null, committed:false };
+  if(!auraUsable(p, "Creativity") || !m) return st;
+  const ct = moveContestType(m);
+  const box = el("div",{class:"card",style:"background:var(--panel);border:1px solid var(--line);margin:10px 0 0;padding:8px 10px"});
+  const apTxt = el("span",{class:"small muted"});
+  const drawAP = () => { apTxt.textContent = `Aura AP ${auraAPLeft(p)}/${auraAPMax(p)}`; };
+  drawAP();
+  box.append(el("div",{class:"inline small",style:"gap:8px;align-items:center;font-weight:800;margin-bottom:4px"},
+    "\u{1F3A8} Creativity Aura", apTxt));
+  const tick = (label, title, on, disabled) => {
+    const cb = el("input",{type:"checkbox",onchange:e=>on(e.target.checked)});
+    if(disabled){ cb.disabled = true; }
+    return el("label",{class:"inline small",title,style:`gap:6px;align-items:center;cursor:pointer;margin:2px 0;${disabled?"opacity:.55":""}`}, cb, el("span",{}, label));
+  };
+  if(m.ac != null)
+    box.append(tick("\u{1F3AF} Reliable Performance · 2 AP — the Accuracy d20 counts as a 10",
+      "Act as if the Accuracy Check rolled a 10; modifiers still apply. Effect Ranges and Crits read the 10 too.",
+      v => st.reliable = v, auraAPLeft(p) < 2));
+  if(ct === "cool")
+    box.append(tick(`\u{1F60E} Rule of Cool — Crit Range +3; no Priority/Interrupt may answer this Move${auraOnceLeft(p,"Rule of Cool")?"":" (used this Scene)"}`,
+      "Once per Pokemon per Scene, on a Cool Move", v => st.cool = v, !auraOnceLeft(p, "Rule of Cool")));
+  const kw = CREATIVITY_KEYWORD_FEATS[ct];
+  if(kw && ct !== "smart")
+    box.append(tick(`${kw.icon} ${kw.feat} — ${kw.text(m)}${auraOnceLeft(p,kw.feat)?"":" (used this Scene)"}`,
+      `Once per Pokemon per Scene, on a ${ct[0].toUpperCase()+ct.slice(1)} Move`, v => st.kw = v, !auraOnceLeft(p, kw.feat)));
+  if(ct === "smart"){
+    const n = el("input",{type:"number",min:"0",max:"6",value:"0",style:"width:52px",oninput:e=>{ st.accBonus = st.calcMode==="self" && st.kw ? Math.max(0, parseInt(e.target.value,10)||0) : 0; }});
+    const sel = el("select",{style:"padding:2px 4px",onchange:e=>{ st.calcMode = e.target.value; n.disabled = st.calcMode!=="self"; n.oninput({target:n}); }},
+      el("option",{value:"self"},"+1 Accuracy per ally that hit its targets this round:"),
+      el("option",{value:"allies"},"allies get +1 Accuracy vs its targets until its next turn ends"));
+    const row = tick(`\u{1F9E0} Calculated Assault${auraOnceLeft(p,"Calculated Assault")?"":" (used this Scene)"}`,
+      "Once per Pokemon per Scene, on a Smart Move", v => { st.kw = v; n.oninput({target:n}); }, !auraOnceLeft(p, "Calculated Assault"));
+    row.append(sel, n);
+    box.append(row);
+  }
+  /* after the roll: re-roll the damage, or keep the use of a Move that missed everything */
+  const after = el("div",{class:"inline",style:"gap:6px;flex-wrap:wrap;margin-top:6px"});
+  if(m.damageBase){
+    const b = el("button",{class:"btn-secondary",style:"padding:3px 9px",
+      title:"Coordinator: reroll a single Damage Roll — once per Pokemon per Scene. Same Accuracy dice, new damage dice.",
+      onclick:() => {
+        if(!hooks.hasRolled()){ toast("Roll first"); return; }
+        if(!auraOnceSpend(p, "Coordinator")) return;
+        (hooks.persist||save)(); b.disabled = true; b.textContent = "\u{1F3B2} Coordinator — damage re-rolled";
+        hooks.reroll();
+      }}, `\u{1F3B2} Coordinator: re-roll damage${auraOnceLeft(p,"Coordinator")?"":" (used)"}`);
+    if(!auraOnceLeft(p, "Coordinator")) b.disabled = true;
+    after.append(b);
+  }
+  if(m.ac != null && !/\bexecute\b/i.test(String(m.range || ""))){
+    const b = el("button",{class:"btn-secondary",style:"padding:3px 9px",
+      title:"Nuanced Performance (1 AP): it missed every target — the Move's Frequency is not expended",
+      onclick:() => {
+        if(!hooks.hasRolled()){ toast("Roll first"); return; }
+        if(!hooks.canRefund()){ toast("No use of this Move was spent"); return; }
+        if(!auraAPSpend(p, 1)) return;
+        hooks.refund(); drawAP(); b.disabled = true; b.textContent = "\u{1F501} Use kept · 1 AP";
+      }}, "\u{1F501} Missed all — keep the use · 1 AP");
+    after.append(b);
+  }
+  box.append(after);
+  st.node = box;
+  st.commit = () => {
+    if(st.committed) return [];
+    st.committed = true;
+    const said = [];
+    if(st.reliable){ if(auraAPSpend(p, 2)) said.push("Reliable Performance: the Accuracy d20 counts as 10"); else st.reliable = false; }
+    if(st.cool){ if(auraOnceSpend(p, "Rule of Cool")) said.push("Rule of Cool: Crit Range +3, no Priority/Interrupt may answer it"); else st.cool = false; }
+    if(st.kw && kw){
+      if(auraOnceSpend(p, kw.feat)){
+        if(ct === "smart") said.push(st.calcMode === "self" ? `Calculated Assault: +${st.accBonus} Accuracy (${st.accBonus} all${st.accBonus===1?"y":"ies"} hit its targets)`
+                                                            : "Calculated Assault: allies get +1 Accuracy against this Move's targets until the end of its next turn");
+        else said.push(`${kw.feat}: ${kw.text(m)}`);
+      } else { st.kw = false; st.accBonus = 0; }
+    }
+    drawAP();
+    if(said.length) logRoll({ kind:"skill", label:"Creativity Aura", who:rollerName(p), headline:`\u{1F3A8} ${m.name}`, lines:said });
+    return said;
+  };
+  return st;
+}
+/* A Song or a Power Chord from a Creativity Possessor. Same declaration a Musician makes (playSong):
+   the feed entry carries the area, and the GM's ✨ Apply area anchors on this token by name. */
+function auraPlaySong(p, rerender, persist){
+  if(!auraAPSpend(p, 1)) return;
+  (persist||save)();
+  logRoll({ kind:"song", label:"🎵 Song", who:rollerName(p),
+    headline:`${ownerLabel(p)} played a Song (Creativity Aura)`,
+    lines:["Burst 4 as a Standard Action · Burst 2 off a Dance Move · the triggering Move's own area off a Sonic Move",
+           "✨ Apply area to paint it and choose Might / Courage / Life"],
+    area:{ sheetId:"", shape:"burst", size:4, buffs: MUSICIAN_SONGS.map(x=>x.key), note:"Musician Song", songPaid:true } });
+  toast("🎵 Song · 1 Aura AP — ✨ Apply area in the 🎲 feed to place it");
+  (rerender||(()=>{}))();
+}
+function auraPowerChord(p, rerender, persist){
+  if(!auraOnceSpend(p, "Power Chord", 2)) return;
+  const sk = monSkills(p)["focus"] || { dice:1, mod:0 };
+  const rolls = []; for(let i=0;i<sk.dice;i++) rolls.push(1+Math.floor(Math.random()*6));
+  const dice = rolls.reduce((a,b)=>a+b,0);
+  const spatk = (pokeDerived(p).eff || {}).spatk || 0;
+  const total = dice + (sk.mod||0) + spatk;
+  logRoll({ kind:"skill", label:"Power Chord", who:rollerName(p), headline:`🎸 ${total} Special (Normal)`,
+    lines:[`Focus ${sk.dice}d6 [${rolls.join(", ")}]${sk.mod?` ${sk.mod>0?"+":""}${sk.mod}`:""} + ${spatk} Sp.Atk = ${total}`,
+           "Special Normal-Type damage to every foe in the Song's area (not a Move: no Accuracy, no STAB)"] });
+  (persist||save)(); (rerender||(()=>{}))();
+  modal({ title:"🎸 Power Chord", bodyHTML:`<div style="font-size:30px;font-weight:800">${total}</div>
+    <div class="small muted">Focus ${sk.dice}d6 [${rolls.join(", ")}]${sk.mod?` ${sk.mod>0?"+":""}${sk.mod}`:""} + ${spatk} Sp.Atk.
+    Special Normal-Type damage to each foe in the Song's area — use 💥 on each token, or the roll's 🎯 in the feed.</div>`,
+    footNodes:[el("button",{class:"btn-primary",onclick:closeModal},"OK")] });
+}
+/* the Aura actions block (encounter card + enemy token menu) */
+function auraActionsNode(p, rerender, persist){
+  if(!p || !(p.auras||[]).length) return null;
+  const rr = rerender || (()=>{}), ps = persist || save;
+  const wrap = el("div",{style:"margin-top:8px"});
+  const any = { v:false };
+  const row = (title, ...kids) => { any.v = true;
+    wrap.append(el("div",{class:"inline small",style:"gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0"},
+      el("span",{style:"font-weight:800;min-width:92px"}, title), ...kids)); };
+  const btn = (label, title, fn, dis) => el("button",{class:"btn-secondary",style:"padding:3px 9px",title,disabled:!!dis,onclick:fn}, label);
+  if(auraUsable(p, "Creativity")){
+    row("\u{1F3A8} Creativity",
+      el("span",{class:"muted"}, `AP ${auraAPLeft(p)}/${auraAPMax(p)}`),
+      btn("🎵 Song · 1 AP", "Musician: play a Song (Might / Courage / Life) — the GM paints its area from the feed", () => auraPlaySong(p, rr, ps), auraAPLeft(p) < 1),
+      btn(`🎸 Power Chord (${auraOnceLeft(p,"Power Chord",2)}/2)`, "Scene x2, after a Song: Focus Check + Sp.Atk as Special Normal damage to foes in the area", () => auraPowerChord(p, rr, ps), !auraOnceLeft(p,"Power Chord",2)));
+    wrap.append(el("div",{class:"small muted",style:"margin:0 0 4px 98px"},
+      "On its Move rolls: Reliable Performance, Rule of Cool, Fabulous Max, Gleeful Steps, Calculated Assault, Macho Charge, Coordinator and Nuanced Performance appear as boxes and buttons."));
+  }
+  if(auraUsable(p, "Love"))
+    row("\u{1F498} Love",
+      btn("Infatuate a foe", "Once per round: one enemy is Infatuated (any gender). The Possessor is immune to Infatuation — automatic.",
+        () => foeFxDialog({ fx:"abfx", caster:p, icon:"\u{1F498}", name:"Love Aura", verb:"\u{1F498} Infatuate", single:true, saveFn:ps, redraw:rr, logDirect:true,
+          params:() => ({ status:["infatuation"] }), intro:"Once per round, one enemy is Infatuated with the Possessor — gender doesn't matter.", headline:() => "Infatuated" })),
+      el("span",{class:"muted"}, "· hitters roll d20 ≤5 → ¼ Recoil (automatic)"));
+  if(auraUsable(p, "Peace"))
+    row("\u{1F54A} Peace", el("span",{class:"muted"}, "every Move that hits it is Disabled for the attacker; all Disabled → Atk/Sp.Atk −6 (automatic on 🎯 Apply)"));
+  ["Pathogen","Death","Knowledge","Equilibrium"].forEach(a => { if(auraUsable(p, a))
+    row(a, el("span",{class:"muted"}, ({ Pathogen:"hitters roll d20 ≤5 → Infected (Poisoned + Burned, through immunity)",
+      Death:"hitters roll d20 ≤5 → Heal Blocked", Knowledge:"hitters are Suppressed",
+      Equilibrium:"hitters lose as much HP as they took from it" })[a] + " (automatic on 🎯 Apply)")); });
+  if(!any.v) return null;
+  wrap.append(el("div",{class:"inline",style:"justify-content:flex-end"},
+    el("button",{class:"linkbtn",title:"hand back the Aura AP and every once-a-Scene pip (End Scene does this too)",
+      onclick:() => { auraResetScene(p); ps(); rr(); toast("Aura AP and Scene pips restored"); }}, "↺ new Scene")));
+  return wrap;
+}
+/* ---- on-hit Auras: whoever HITS the Possessor pays ------------------------------------------- */
+const auraD20 = () => 1 + Math.floor(Math.random() * 20);
+/* Peace: "If the Aura is disabled, these effects fade" — its locks only hold while that Possessor
+   still has Peace active (moveLockReason asks this) */
+function peaceLockLive(l){
+  if(!l || l.key !== "peace" || !l.byId) return true;
+  for(const enc of encList()){
+    const pools = [enc.mons || [], ...(enc.trainers || []).map(tr => tr.pokemon || [])];
+    for(const pool of pools){ const o = pool.find(x => x && x.id === l.byId); if(o) return auraUsable(o, "Peace"); }
+  }
+  return true;
+}
+function peaceAllDisabled(A){
+  const known = knownMoveNames(A);
+  return known.length > 0 && known.every(mn => ownerLocks(A).some(l => l.kind === "move" && l.move && moveKey(l.move) === moveKey(mn) && peaceLockLive(l)));
+}
+async function auraOnHit(victimTok, br, ctx, A, atkTok, lost){
+  const V = (tokenHp(victimTok) || {}).obj;
+  if(!V || !A || V === A || !(V.auras || []).length) return null;
+  if(!br || br.mult === 0 || br.shielded) return null;
+  const lines = []; let atkChanged = false;
+  const who = ownerLabel(A);
+  if(auraUsable(V, "Peace") && ctx && ctx.move && !isTrainerOwner(A)){
+    addLock(A, { key:"peace", kind:"move", note:"Peace Aura — Disabled while the Possessor's Peace is active" },
+      { name:"Peace", move:ctx.move, by:ownerLabel(V), byId:V.id });
+    lines.push(`\u{1F54A} Peace: ${who}'s ${ctx.move} is Disabled`);
+    if(peaceAllDisabled(A)){
+      A.cs = A.cs || {}; A.cs.atk = -6; A.cs.spatk = -6;
+      lines.push(`\u{1F54A} every Move ${who} knows is Disabled — Attack and Sp.Atk set to −6 CS`);
+    }
+    atkChanged = true;
+  }
+  if(auraUsable(V, "Love")){
+    const r = auraD20();
+    if(r <= 5){
+      const n = Math.max(1, Math.floor(Math.max(0, br.final || 0) / 4));
+      const d = ownerHPChange(A, -n);
+      lines.push(`\u{1F498} Love: d20 ${r} — ${who} takes ${Math.abs(d) || n} Recoil (¼ of ${br.final || 0}, even if immune to Recoil)`);
+      atkChanged = true;
+    } else lines.push(`\u{1F498} Love: d20 ${r} — no Recoil`);
+  }
+  if(auraUsable(V, "Pathogen")){
+    const r = auraD20();
+    if(r <= 5){
+      if(!Array.isArray(A.statuses)) A.statuses = [];
+      ["poisoned","burned"].forEach(k => { if(!A.statuses.includes(k)) A.statuses.push(k); });
+      lines.push(`\u{1F9A0} Pathogen: d20 ${r} — ${who} is Infected (Poisoned + Burned, even if immune; lasts the whole combat)`);
+      atkChanged = true;
+    } else lines.push(`\u{1F9A0} Pathogen: d20 ${r} — not Infected`);
+  }
+  if(auraUsable(V, "Death")){
+    const r = auraD20();
+    if(r <= 5){ addLock(A, Object.assign({ key:"healblock" }, MOVE_LOCKS.healblock), { name:"Heal Block (Death Aura)", by:ownerLabel(V) });
+      lines.push(`☠ Death: d20 ${r} — ${who} is Heal Blocked`); atkChanged = true; }
+    else lines.push(`☠ Death: d20 ${r} — no Heal Block`);
+  }
+  if(auraUsable(V, "Knowledge")){
+    const r = inflictStatuses(A, ["suppressed"], {});
+    lines.push(`\u{1F4D6} Knowledge: ${who} ${r.on.length ? "is Suppressed" : "— " + (r.held.join(", ") || "already Suppressed")}`
+      + (ctx && ctx.move ? ` · it may copy ${ctx.move} into one of its 3 extra Move slots` : ""));
+    if(r.on.length) atkChanged = true;
+  }
+  if(auraUsable(V, "Equilibrium") && lost > 0){
+    const before = ownerHP(A);
+    if(!A.unlocked){ A.currentHP = (before == null ? ownerMaxHP(A) : before) - lost; }
+    try{ applyAutoDeath(A); }catch(e){}
+    lines.push(`⚖ Equilibrium: ${who} loses ${lost} HP too (cannot be reduced)`);
+    atkChanged = true;
+  }
+  if(!lines.length) return null;
+  if(atkChanged){ try{ if(atkTok && atkTok.link) await commitTokenSource(atkTok); else save(); }catch(e){ console.error("aura on-hit", e); } }
+  logRoll({ kind:"skill", label:"Legendary Auras", who:ownerLabel(V), headline:`✨ ${who} hit ${ownerLabel(V)}`, lines });
+  const node = el("div",{});
+  lines.forEach(t => node.append(el("div",{class:"small",style:"color:var(--accent);font-weight:600"}, t)));
+  return node;
 }
 /* Fraction-of-max-HP check shared by Last Chance / Type Strategist (Core p.119: "under 1/3rd of
    their Maximum Hit Points"). */
@@ -23842,6 +24126,130 @@ function miniorColorControl(p, sp, onChanged){
     onclick:()=>{ p.species = MINIOR_METEOR; onChanged(); }},"↺ Meteor Forme"));
   wrap.append(el("span",{class:"muted small"}, when));
   return wrap;
+}
+/* ---------- Meloetta: Aria <-> Step (Pirouette) Forme ----------
+   Relic Song (Core): "As long as Meloetta knows Relic Song, it may change between Aria Form and Step
+   Form as a Swift Action when using Relic Song, or as a Standard Action otherwise. Both Aria and Step
+   Form must be statted with the same HP Stat."
+   One Pokémon, two stat spreads. HP points are shared; the other five stats' added points are spread
+   per Forme. p.stats always holds the ACTIVE Forme's spread, so every reader of the sheet keeps
+   working untouched - the resting Forme's five spreads wait in p.formStats[<species name>]. Nature,
+   Vitamins and every other Base Stat change apply to both (pokeBaseStats reads the species at call
+   time). The third Advanced Ability follows the Forme: Drown Out <-> Spinning Dance.
+   The Standard-Action swap is offered OUT OF COMBAT only (battle mode off); in a fight it rides on
+   Relic Song's roll window. Nothing here save()s - the caller owns the store. */
+const MELOETTA_ARIA = "Meloetta Aria", MELOETTA_STEP = "Meloetta Pirouette";
+const MELOETTA_ABIL_SWAP = [["Drown Out", "Spinning Dance"]];   // [Aria's, Step's]
+const MELOETTA_NONHP = ["atk", "def", "spatk", "spdef", "spd"];
+function isMeloetta(p){ const n = p && p.species; return n===MELOETTA_ARIA || n===MELOETTA_STEP; }
+function meloettaOther(p){ return p.species===MELOETTA_STEP ? MELOETTA_ARIA : MELOETTA_STEP; }
+function meloettaFormLabel(name){ return name===MELOETTA_STEP ? "Step" : "Aria"; }
+function meloettaKnowsRelicSong(p){
+  return (p.moves||[]).some(n => String(n||"").trim().toLowerCase() === "relic song");
+}
+/* the resting Forme's five added-point counts. First time round (nothing stored yet) it starts as a
+   copy of the active spread, so a fresh switch never strands points. Read-only: never writes. */
+function meloettaRestingStats(p){
+  const other = meloettaOther(p);
+  const st = p.formStats && p.formStats[other];
+  const out = {};
+  MELOETTA_NONHP.forEach(k => {
+    out[k] = (st && typeof st[k]==="number") ? Math.max(0, st[k]|0) : Math.max(0, (p.stats[k] && p.stats[k].added)||0);
+  });
+  return out;
+}
+function meloettaSetResting(p, k, v){
+  const other = meloettaOther(p);
+  p.formStats = (p.formStats && typeof p.formStats==="object") ? p.formStats : {};
+  p.formStats[other] = Object.assign(meloettaRestingStats(p), { [k]: Math.max(0, v|0) });
+}
+/* the resting Forme's Base Stats + totals, read by briefly wearing it (pokeBaseStats keys every
+   bonus off the creature itself, so a clone would lose its Trainer's Stat Ace and the like) */
+function meloettaRestingDerived(p){
+  const was = p.species, rest = meloettaRestingStats(p);
+  let base;
+  try{ p.species = meloettaOther(p); base = pokeBaseStats(p); } finally { p.species = was; }
+  const total = {};
+  STATS.forEach(([k]) => total[k] = base[k] + (k==="hp" ? ((p.stats.hp && p.stats.hp.added)||0) : rest[k]));
+  const spent = ((p.stats.hp && p.stats.hp.added)||0) + MELOETTA_NONHP.reduce((a,k)=>a+rest[k],0);
+  return { base, total, rest, spent };
+}
+/* flip the Forme: stash the active five spreads, wear the resting ones, swap the Ability. HP, its
+   points, Injuries, statuses, Combat Stages, Moves - all of it stays, it is still one Pokémon. */
+function meloettaSwitch(p){
+  if(!isMeloetta(p)) return null;
+  const from = p.species, to = meloettaOther(p);
+  const incoming = meloettaRestingStats(p);
+  p.formStats = (p.formStats && typeof p.formStats==="object") ? p.formStats : {};
+  const outgoing = {};
+  MELOETTA_NONHP.forEach(k => { outgoing[k] = (p.stats[k] && p.stats[k].added)||0; });
+  p.formStats[from] = outgoing;
+  MELOETTA_NONHP.forEach(k => { p.stats[k] = p.stats[k] || {added:0}; p.stats[k].added = incoming[k]; });
+  delete p.formStats[to];                  // the active spread lives in p.stats only
+  p.species = to;
+  const toStep = to===MELOETTA_STEP;
+  /* compare without a trailing "[Errata]"-style tag: the species list offers "Drown Out [Errata]"
+     while the Ability DB (and this table) call it plain "Drown Out" */
+  const bare = a => String(a||"").replace(/\s*\[[^\]]*\]\s*$/, "");
+  p.abilities = (p.abilities||[]).map(a => {
+    for(const [aria, step] of MELOETTA_ABIL_SWAP){
+      if(toStep && bare(a)===aria) return step;
+      if(!toStep && bare(a)===step) return aria;
+    }
+    return a;
+  });
+  const hp = pokeDerived(p).maxHP;
+  if(typeof p.currentHP === "number" && p.currentHP > hp) p.currentHP = hp;
+  return { ok:true, from, to, msg:`${meloettaFormLabel(from)} \u2192 ${meloettaFormLabel(to)} Forme` };
+}
+function meloettaInBattle(){ try{ return battleOn(); }catch(e){ return false; } }
+/* the out-of-combat button (Build tab + Encounters card). In a fight the swap is Relic Song's. */
+function meloettaFormeControl(p, sp, onChanged, persist){
+  if(!isMeloetta(p)) return el("span",{style:"display:none"});
+  const wrap = el("div",{class:"inline small",style:"margin:2px 0 8px;flex-wrap:wrap;gap:8px;align-items:center"});
+  const other = meloettaOther(p), fight = meloettaInBattle(), knows = meloettaKnowsRelicSong(p);
+  wrap.append(el("span",{class:"muted",style:"font-weight:700"},"\u{1F3B5} Forme:"),
+              el("span",{class:"kv"}, meloettaFormLabel(p.species)));
+  const why = !knows ? "Meloetta must know Relic Song to change Forme"
+            : fight ? "In combat the Forme changes by using Relic Song (Swift Action) - battle mode is on"
+            : `Change to ${meloettaFormLabel(other)} Forme (out of combat)`;
+  wrap.append(el("button",{class:"btn-secondary",style:"padding:4px 10px",disabled:!knows || fight,title:why,
+    onclick:()=>{
+      const r = meloettaSwitch(p); if(!r) return;
+      toast(`\u{1F3B5} ${ownerLabel(p)} \u2014 ${r.msg}`);
+      (persist||save)(); onChanged && onChanged();
+    }}, `\u21C4 ${meloettaFormLabel(other)} Forme`));
+  wrap.append(el("span",{class:"muted small"}, !knows ? "needs Relic Song" : fight ? "in combat: use Relic Song" : "out of combat only"));
+  return wrap;
+}
+/* the resting Forme's spread, under the main Stat Allocation grid. HP is shared (read-only here -
+   change it in the grid above); the other five spend the same Level+10 budget on their own. */
+function meloettaRestingGrid(p){
+  if(!isMeloetta(p)) return null;
+  const d = pokeDerived(p), r = meloettaRestingDerived(p);
+  const left = d.budget - r.spent;
+  const canInc = p.unlocked || left > 0;
+  const box = el("div",{style:"margin-top:14px;padding-top:10px;border-top:1px dashed var(--line)"});
+  box.append(el("div",{class:"inline small",style:"gap:8px;align-items:center;margin-bottom:6px"},
+    el("span",{style:"font-weight:800"}, `\u{1F3B5} ${meloettaFormLabel(meloettaOther(p))} Forme (resting)`),
+    el("span",{class: left<0 ? "warnbox" : "muted"},
+      `${r.spent}/${d.budget} points used${left<0?` (${-left} over!)`:left>0?` \u00B7 ${left} left`:""}`),
+    el("span",{class:"muted"}, "HP is shared with the active Forme")));
+  const g = el("div",{class:"statgrid"});
+  STATS.forEach(([k,lbl]) => {
+    const cell = el("div",{class:"stat"});
+    cell.append(el("div",{class:"lbl"},lbl), el("div",{class:"sub"}, `base ${r.base[k]}`));
+    if(k==="hp") cell.append(el("div",{class:"stepper",title:"shared with the active Forme - set it in the grid above"},
+      el("span",{class:"stepper-val",style:"opacity:.7"}, "+"+((p.stats.hp && p.stats.hp.added)||0))));
+    else cell.append(statStepper(r.rest[k], canInc, v=>{
+      if(v > r.rest[k] && !p.unlocked && d.budget - meloettaRestingDerived(p).spent <= 0){
+        toast(`No Stat Points left (${d.budget} total) \u2014 the GM can tick \u{1F513} to override`); return; }
+      meloettaSetResting(p, k, v); preserveScroll(()=>{ save(); refreshMon(p); }); }));
+    cell.append(el("div",{class:"big"}, r.total[k]));
+    g.append(cell);
+  });
+  box.append(g);
+  return box;
 }
 /* Wishiwashi's Forme, and the button that forms the school up. Schooling is an ACTIVATED Daily
    Swift Action, so unlike Minior's shell there is something to press - here on the Build tab, on
@@ -26702,6 +27110,7 @@ function moveLockReason(p, m){
   if(!ls.length || !m) return "";
   const nm = moveKey(m.name);
   for(const l of ls){
+    if(l.key === "peace" && !peaceLockLive(l)) continue;   // Peace: "If the Aura is disabled, these effects fade"
     if(l.kind === "move" && l.move && moveKey(l.move) === nm) return `${l.name} — ${m.name} is Disabled`;
     if(l.kind === "sonic" && /\bsonic\b/i.test(String(m.range || "") + " " + String(m.keywords || ""))) return `${l.name} — no Sonic Moves`;
     if(l.kind === "imprison" && (l.moves || []).some(x => moveKey(x) === nm)) return `${l.name} — ${m.name} is Locked`;
@@ -30013,12 +30422,19 @@ function openMoveRoll(p, m, sp, opts={}){
   /* Rock Head [Errata] / Run Up - ticked on the roll, read back when the damage is rolled */
   const runStart = runningStartFor(p, m, isPhys);
   const runStartState = { on:new Set(), metres:0 };
+  /* 🎨 Creativity Aura (v756): Reliable Performance / Rule of Cool / the keyword Features / Coordinator */
+  const crea = creativityRollPanel(p, m, { hasRolled:() => !!crea.lastAccs, persist:opts.persist,
+    reroll:() => doRoll({ nats:crea.lastAccs }),
+    canRefund:() => ((p.uses || {})[useKey("move", freqMove.name)] || 0) > 0,
+    refund:() => { p.uses[useKey("move", freqMove.name)] = Math.max(0, (p.uses[useKey("move", freqMove.name)] || 0) - 1);
+      (opts.persist||save)(); drawFreq(); if(opts.rerender) opts.rerender(); toast(`\u{1F501} Nuanced Performance \u2014 ${ownerLabel(p)} keeps its use of ${freqMove.name}`); } });
+  const creaCrit = () => (crea.cool ? 3 : 0);
   const critT = critThreshold(p, m);
   const alwaysCrit = alwaysCrits(m);   // "if it hits, it is a Critical Hit" — see critThreshold()
   const evenCrit = !alwaysCrit && /critical\s+hit\s+on\s+(?:an?\s+)?even[- ]numbered\s+rolls?/i.test(String(m?.effect || ""));   // Aeroblast, Spacial Rend
   /* the crit range as this roll will actually resolve it — buffs (Trick Shot, Pinpoint Strike…)
      widen it, and the guide above should say the same number the 🎲 result checks against */
-  const critNow = () => Math.max(2, critT - (bm.crit||0));
+  const critNow = () => Math.max(2, critT - (bm.crit||0) - creaCrit());
   /* Final Damage Base. Five Strike (Core p.242): "Multiply the Move's Damage Base by the number of
      times hit; that becomes its new Damage Base. You may always apply Technician to Moves with Five
      Strike. Apply STAB and all other effects that raise Damage Base only after the Move's final
@@ -30798,6 +31214,18 @@ function openMoveRoll(p, m, sp, opts={}){
   /* Terastallization / Tera Shell / Stellar Blast / Type Aura / Unseen Fist — the parts of the
      Type layer the dice can't settle on their own, said on the roll they apply to. */
   teraRollNotes(p, m, mtype).forEach(n => body.append(el("div",{class:"small muted",style:"margin-top:4px"}, "\u{1F48E} " + n)));
+  /* Relic Song on a Meloetta: "it may change between Aria Form and Step Form as a Swift Action when
+     using Relic Song". Ticked by default; the swap lands AFTER the roll, so this song's numbers are
+     the Forme that sang it. Once per window - a re-roll / hit override is still the same song. */
+  const relicSwap = (isMeloetta(p) && String(m.name||"").toLowerCase()==="relic song")
+    ? { on:true, done:false } : null;
+  if(relicSwap){
+    const cb = el("input",{type:"checkbox",checked:true,onchange:e=>{ relicSwap.on = e.target.checked; }});
+    relicSwap.cb = cb;
+    relicSwap.txt = el("span",{}, `\u{1F3B5} Change to ${meloettaFormLabel(meloettaOther(p))} Forme after the song (Swift Action)`);
+    body.append(el("label",{class:"inline small",style:"margin-top:8px;gap:6px;align-items:center;cursor:pointer"}, cb, relicSwap.txt));
+  }
+  if(crea.node) body.append(crea.node);
   /* Suppressed (Feb 2016 errata) locks the user down to At-Will Moves — the one thing Pressure
      actually does to a foe, so it has to be visible at the moment the Move is rolled. */
   if(hasStatus(p, "suppressed") && freqInfo(monMoveFreq(p, freqMove || m)).kind !== "atwill")
@@ -30821,6 +31249,7 @@ function openMoveRoll(p, m, sp, opts={}){
       zBoost.kind==="z" ? `⚡ ${zBoost.zName}!` : `💎 ${zBoost.item} — +${zBoost.db} Damage Base`));
     if(!usedThisRoll){
       usedThisRoll = true;
+      if(crea.commit){ const said = crea.commit(); if(said.length) out.append(el("div",{class:"small",style:"margin-bottom:6px;font-weight:700;color:var(--accent)"}, "\u{1F3A8} " + said.join(" \u00B7 "))); }
       if(typeof stageOnMoveUsed==="function") try{ stageOnMoveUsed(p, m, opts); }catch(e){ console.error(e); }   // 🎭 dances, Sonic Moves, Ovation (stage.js)
       /* the ticked Pyre of Grief +5 is in this roll's numbers, so the charge is gone now (a re-roll or a
          hit override in this same window keeps the +5 — it is still the same attack) */
@@ -30928,9 +31357,11 @@ function openMoveRoll(p, m, sp, opts={}){
       return;
     }
     // multi-strike: roll one d20 per attack; accs[0] drives the detailed crit/threshold read-out
-    const accs = redo?.nats || Array.from({length:nAcc}, ()=>1+Math.floor(Math.random()*20));
+    const accs0 = redo?.nats || Array.from({length:nAcc}, ()=>1+Math.floor(Math.random()*20));
+    const accs = crea.reliable ? accs0.map(() => 10) : accs0;   // Reliable Performance: "act as if you had rolled a 10"
+    crea.lastAccs = accs;
     const acc = accs[0];
-    const accMod = (bm.acc||0) + accCS;
+    const accMod = (bm.acc||0) + accCS + (crea.accBonus||0);
     const accTot = acc + accMod;
     const pureAccCS = d.cs.acc||0;
     const accBits = []; if(bm.acc) accBits.push(`${bm.acc>0?"+":"−"}${Math.abs(bm.acc)} buffs`);
@@ -30940,7 +31371,7 @@ function openMoveRoll(p, m, sp, opts={}){
     if(vsTagged) accBits.push(`+${duelMom} Momentum (Tagged)`);
     if(teamworkOn) accBits.push("+2 Teamwork");
     // Critical Hit Range (Core p.235): widened by move/ability (critT) and by active buffs (bm.crit)
-    const effCritT = Math.max(2, critT - (bm.crit||0));
+    const effCritT = Math.max(2, critT - (bm.crit||0) - creaCrit());
     /* Double Strike / Triple Kick (Core p.242): resolve every Attack Roll against AC + the Evasion
        entered above, count the connecting strikes automatically, and size the Damage Base from them. */
     const multi   = nAcc > 1;
@@ -31289,7 +31720,9 @@ function openMoveRoll(p, m, sp, opts={}){
   modal({title: opts.viaMetronome ? `🎰 Metronome → ${m.name}` : `${m.name}`, bodyNode:body, footNodes:[
     m.effect? el("button",{class:"btn-secondary",onclick:()=>openRefDetail("move",m.name)},"Full text") : "",
     (typeof contestBattleAppealBtn==="function" ? contestBattleAppealBtn(p, m, sp) : ""),   // 🎀 Battle Contest: every Move also rolls Appeal
-    el("button",{class:"btn-primary",onclick:(ev)=>{ doRoll(ev); if(typeof contestAfterMoveRoll==="function") try{ contestAfterMoveRoll(p, m); }catch(e){ console.error(e); } }},"🎲 Roll dice"),   // 🎀 the Appeal pops up after the roll
+    el("button",{class:"btn-primary",onclick:(ev)=>{ doRoll(ev); if(typeof contestAfterMoveRoll==="function") try{ contestAfterMoveRoll(p, m); }catch(e){ console.error(e); }
+      if(relicSwap && relicSwap.on && !relicSwap.done && isMeloetta(p)){ relicSwap.done = true;
+        const r = meloettaSwitch(p); if(r){ relicSwap.cb.disabled = true; relicSwap.txt.textContent = `\u{1F3B5} Changed to ${meloettaFormLabel(r.to)} Forme`; toast(`\u{1F3B5} ${ownerLabel(p)} \u2014 ${r.msg}`); (opts.persist||save)(); if(opts.rerender) opts.rerender(); } } }},"🎲 Roll dice"),   // 🎀 the Appeal pops up after the roll
   ]});
 }
 /* `p` is optional: pass the Pokémon whose row this is and the AC shown is the one it actually
@@ -41818,7 +42251,14 @@ function toggleSet(set, v){ set.has(v)?set.delete(v):set.add(v); return [...set]
    with everyone else and dividing the lot (what this used to do) paid a third of what it should.
 
    Trainers still count double (Core p.460), and a Boss Trainer's own doubled Level is undivided
-   too — it is the Boss Enemy. */
+   too — it is the Boss Enemy.
+
+   HOUSE RULE (2026-11-27, replaces the never-divide clause above): the book's example only works
+   when the Boss has about one HP bar per player — a 2-bar Boss and a 6-bar Boss paid the same, so
+   a small Boss with minions out-paid a big one alone. A Boss now counts as Level × HP bars (its
+   actions, `boss.actions`) and is DIVIDED like every other enemy. A Lv60 3-bar Boss for 3 players
+   is still 180 → 60 each, exactly the book's figure; a Lv20 2-bar Boss is worth a Lv40 Pokémon.
+   `boss` in the split is now only for display — nothing treats it differently any more. */
 /* A SWARM counts as the whole horde, not as one Pokemon. Core p.460's rule is "total the Level of
    the enemy combatants which were defeated", and the Swarm Template (Core p.478) is explicitly a
    stand-in for that many combatants — its Multiplier chart is a headcount ("15-25 Pokemon",
@@ -41828,14 +42268,16 @@ function toggleSet(set, v){ set.has(v)?set.delete(v):set.add(v); return [...set]
    its justification — one stat block standing in for a squad that isn't there — doesn't apply to a
    Swarm, which really is the squad. `maxMult` (what it started as), not the bars left standing. */
 const swarmXPMult = p => (isSwarm(p) ? Math.max(1, p.swarm.maxMult||1) : 1);
-const encMonXPValue = p => (p && p.level || 0) * swarmXPMult(p);
+/* a Boss counts once per HP bar (house rule — see encounterBaseXPSplit) */
+const bossXPBars = o => (isBoss(o) ? Math.max(1, o.boss.actions||1) : 1);
+const encMonXPValue = p => (p && p.level || 0) * swarmXPMult(p) * bossXPBars(p);
 function encounterBaseXPSplit(enc){
   let boss = 0, normal = 0;
   const add = (n, isB) => { if(isB) boss += n; else normal += n; };
   (enc && enc.mons || []).forEach(p => add(encMonXPValue(p), isBoss(p)));
   (enc && enc.trainers || []).forEach(tr => {
     const t = tr.trainer;
-    add((t?.level||0)*2, isBoss(t));
+    add((t?.level||0)*2*bossXPBars(t), isBoss(t));
     /* An Usurper's Legendary Form is not a second combatant — it is the same person in their other
        shape, and they are already counted above at Level x2. Counting the Form too paid the party
        for killing one man twice (a Lv50 Usurper of a Lv100 god was worth 200 instead of 100). */
@@ -41852,7 +42294,7 @@ function encounterXPPerPlayer(enc, sig, players){
   const bossXP   = Math.round(b.boss * sig);
   const normalXP = Math.round(b.normal * sig);
   return { ...b, sig, players:pl, bossXP, normalXP, total: bossXP + normalXP,
-           per: Math.round(normalXP / pl) + bossXP };
+           per: Math.round((bossXP + normalXP) / pl) };      // everything divides (house rule)
 }
 const encMonName = p => p.nickname || getSpecies(p.species)?.name || p.species || "Pokémon";
 
@@ -43318,6 +43760,32 @@ function catchNerfSection(p){
   return sec;
 }
 /* send an encounter Pokémon to the shared PC (i.e. it's been caught) and remove it from the field */
+/* Legendary Auras are never a PLAYER'S (the encounter-only ruling): a wild Legendary carries its
+   Domains, but once it is caught, sent or withdrawn onto a player's sheet they stay behind - and so
+   does every +2 Combat Stage, Fate +3 and War PP Up that rode on them. The GM's own sheets (NPC
+   Champions and the like) keep theirs, and an Usurper's Legendary Form keeps what True Power gave it. */
+function stripAuras(m){
+  if(!m || isUsurpForm(m)) return false;
+  const had = (m.auras||[]).length > 0 || (m.auraActive && Object.keys(m.auraActive).length > 0);
+  m.auras = []; m.auraActive = {};
+  return had;
+}
+/* a sheet a player owns (not the GM's NPCs, not the shared PC). A player only ever loads their own. */
+function isPlayerRow(row){
+  if(!row || mode!=="cloud" || row.owner_id===PC_OWNER || !row.data || !row.data.trainer) return false;
+  return cloud.isGM ? !ownsRow(row) : ownsRow(row);
+}
+/* GM, on connect: clean any player Pokémon that already slipped through with Auras (caught before
+   the strip existed). Writes only the rows it actually changed. */
+function stripPlayerAurasSweep(){
+  if(mode!=="cloud" || !cloud.isGM) return;
+  Object.values(cloud.byId).forEach(r => {
+    if(!isPlayerRow(r)) return;
+    let n = 0;
+    (r.data.pokemon||[]).forEach(m => { if(stripAuras(m)) n++; });
+    if(n) cloudUpsert(r);
+  });
+}
 async function sendEncMonToPC(enc, p, list){
   if(mode!=="cloud"){ toast("Join the campaign (☁ cloud) to send Pokémon to the shared PC"); return; }
   ensurePCRow();
@@ -43330,6 +43798,7 @@ async function sendEncMonToPC(enc, p, list){
   delete m.boss;
   megaRevert(m, true);
   (m.altForms || []).forEach(a => { a.on = false; });   // ...nor does a worn alternate-form picture
+  stripAuras(m);                                        // ...nor its Legendary Auras (encounter-only)
   m._pcFrom = "Encounter"+(enc.name?": "+enc.name:""); m._pcAt = Date.now();
   cloud.pc.data.pokemon.push(m);
   const i = list.indexOf(p); if(i>=0) list.splice(i,1);   // caught → leaves the encounter
@@ -43981,6 +44450,7 @@ function encounterMonCard(enc, p, list, trainer){
   nw.append(unownLetterControl(p, sp, ()=>{ saveEnc(); renderEncounters(); }));
   nw.append(cosmeticFormControl(p, sp, ()=>{ saveEnc(); renderEncounters(); }));
   nw.append(wishiwashiFormeControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
+  nw.append(meloettaFormeControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(commanderControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(el("div",{class:"small muted",style:"margin-top:2px"}, `Atk ${d.eff.atk} · SpA ${d.eff.spatk} · Def ${d.eff.def} · SpD ${d.eff.spdef} · Spd ${d.eff.spd}`));
   nw.append(el("div",{class:"small muted",style:"margin-top:2px"}, `Evasion — Phys +${d.physEva} · Spec +${d.specEva} · Speed +${d.spdEva}`
@@ -44526,15 +44996,33 @@ function encounterTrainerCard(enc, tr){
   tr.pokemon.forEach(p=> card.append(encounterMonCard(enc, p, tr.pokemon, t)));
   return card;
 }
+/* ➕ Extra EXP % — a table-wide house-rule bonus on top of the book's numbers (PTU's EXP per fight
+   grows linearly while the level curve climbs much faster). ONE setting, kept on the GM's device,
+   shared by both 🧮 calculators and the 📤 Send EXP card. It is applied in exactly one place — the
+   amount expCard actually sends — so the calculators hand it the BOOK figure and only DISPLAY the
+   boosted one; that way it can never be applied twice. */
+const EXP_BONUS_KEY = "ptu_exp_bonus_pct";
+function expBonusPct(){ const v = parseFloat(localStorage.getItem(EXP_BONUS_KEY)); return isFinite(v) ? Math.max(0, v) : 0; }
+function setExpBonusPct(v){ v = Math.max(0, parseFloat(v)||0); try{ localStorage.setItem(EXP_BONUS_KEY, String(v)); }catch(e){} return v; }
+const expWithBonus = (n, pct) => Math.round((n||0) * (1 + (pct==null ? expBonusPct() : pct)/100));
+function expBonusInput(onChange){
+  const inp = el("input",{type:"number",min:0,step:5,value:expBonusPct(),
+    title:"house-rule bonus on top of the book EXP — remembered on this device and shared by every EXP calculator and the Send EXP card"});
+  inp.addEventListener("input",()=>{ setExpBonusPct(inp.value); onChange && onChange(); });
+  return inp;
+}
 function openExpCalc(enc){
   const body=el("div",{});
   const rows=[];
   // a Swarm shows its working: Lv x Multiplier, because that many Pokemon were fought
-  const monRow = (label, p) => [label, isSwarm(p) ? `Lv ${p.level} × ${swarmXPMult(p)} swarm` : `Lv ${p.level}`,
+  const monRow = (label, p) => [label, isSwarm(p) ? `Lv ${p.level} × ${swarmXPMult(p)} swarm`
+                                : isBoss(p) ? `Lv ${p.level} × ${bossXPBars(p)} HP bars` : `Lv ${p.level}`,
                                 encMonXPValue(p)];
   (enc.mons||[]).forEach(p=> rows.push(monRow(encMonName(p)+" · wild"+(isSwarm(p)?` · 🐝 x${swarmXPMult(p)}`:""), p)));
   (enc.trainers||[]).forEach(tr=>{
-    rows.push([(tr.trainer?.name||"Trainer")+" · Trainer", `Lv ${tr.trainer?.level} × 2`, (tr.trainer?.level||0)*2]);
+    rows.push([(tr.trainer?.name||"Trainer")+" · Trainer",
+      `Lv ${tr.trainer?.level} × 2` + (isBoss(tr.trainer) ? ` × ${bossXPBars(tr.trainer)} HP bars` : ""),
+      (tr.trainer?.level||0)*2*bossXPBars(tr.trainer)]);
     (tr.pokemon||[]).forEach(p=> rows.push(monRow("↳ "+encMonName(p), p)));
   });
   const base=encounterBaseXP(enc);
@@ -44546,7 +45034,7 @@ function openExpCalc(enc){
   tbl.append(el("div",{class:"inline",style:"justify-content:space-between;gap:8px;border-top:1px solid var(--line);margin-top:6px;padding-top:6px;font-weight:800"},
     el("span",{},"Base Experience Value"), el("span",{}, String(base))));
   if(bsplit.boss) tbl.append(el("div",{class:"inline small muted",style:"justify-content:space-between;gap:8px"},
-    el("span",{},"…of which Boss (never divided)"), el("span",{}, String(bsplit.boss))));
+    el("span",{},"…of which Boss (Level × HP bars)"), el("span",{}, String(bsplit.boss))));
   const swarms = [...(enc.mons||[]), ...(enc.trainers||[]).flatMap(tr=>tr.pokemon||[])].filter(isSwarm);
   if(swarms.length) tbl.append(el("div",{class:"small muted",style:"margin-top:6px"},
     "🐝 A Swarm counts as its whole size — "
@@ -44558,28 +45046,29 @@ function openExpCalc(enc){
   const plIn =el("input",{type:"number",min:1,value:enc.players});
   const lbl=(txt,node,hint)=>el("label",{class:"field"}, el("span",{}, txt), node, hint?el("span",{class:"small muted",style:"font-weight:400"},hint):"");
   const inRow=el("div",{class:"fieldrow"});
-  inRow.append(lbl("Significance ×",sigIn,"1–1.5 minor · 2–3 average · 4–5 major"), lbl("Players sharing XP",plIn,"count Players, not Pokémon"));
+  let recalc;
+  const bonIn = expBonusInput(()=>recalc());
+  inRow.append(lbl("Significance ×",sigIn,"1–1.5 minor · 2–3 average · 4–5 major"), lbl("Players sharing XP",plIn,"count Players, not Pokémon"),
+    lbl("Extra EXP %",bonIn,"house rule on top — 0 = by the book"));
   const out=el("div",{class:"card",style:"margin:0"});
-  const recalc=()=>{
+  recalc=()=>{
     const sig=Math.max(0,parseFloat(sigIn.value)||0), pl=Math.max(1,parseInt(plIn.value)||1);
     enc.sig=sig; enc.players=pl; saveEnc();
     const x = encounterXPPerPlayer(enc, sig, pl);
     out.innerHTML="";
     out.append(
       el("div",{style:"font-size:15px"}, `${base} Base × ${sig} significance = `, el("b",{}, String(x.total)), " total XP"),
-      el("div",{style:"font-size:22px;font-weight:800;margin-top:6px;color:var(--accent)"}, `${x.per} XP per player`));
-    if(x.boss) out.append(
-      el("div",{class:"small",style:"margin-top:4px;color:var(--accent);font-weight:600",
-        title:"Running the Game p.487 — a Boss is meant to be worth as much to a party of five as to a party of two, so its Experience is not split."},
-        `👹 ${x.bossXP} of that is the Boss, and a Boss's Experience is NOT divided (Running the Game p.487).`),
-      el("div",{class:"small muted",style:"margin-top:2px"},
-        `${x.normalXP} from the rest ÷ ${pl} player${pl===1?"":"s"} = ${Math.round(x.normalXP/pl)}, + ${x.bossXP} Boss = ${x.per} each. `
-        + `Each player then splits their share among the Pokémon they used (Core p.460).`));
-    else out.append(el("div",{class:"small muted",style:"margin-top:4px"},
+      el("div",{style:"font-size:22px;font-weight:800;margin-top:6px;color:var(--accent)"}, `${expWithBonus(x.per)} XP per player`));
+    if(expBonusPct()) out.append(el("div",{class:"small",style:"margin-top:2px;font-weight:600"},
+      `➕ ${x.per} by the book + ${expBonusPct()}% extra = ${expWithBonus(x.per)}`));
+    if(x.boss) out.append(el("div",{class:"small",style:"margin-top:4px;color:var(--accent);font-weight:600",
+        title:"House rule: a Boss is worth one enemy per HP bar, so a 6-bar Boss pays three times a 2-bar one."},
+        `👹 ${x.bossXP} of that is the Boss (Level × HP bars) — divided like everyone else.`));
+    out.append(el("div",{class:"small muted",style:"margin-top:4px"},
       `${x.total} ÷ ${pl} player${pl===1?"":"s"}. Each player then splits their share among the Pokémon they used (Core p.460).`));
     out.append(el("button",{class:"btn-primary",style:"padding:6px 12px;margin-top:10px",
       title:"pick who was actually there — it lands in those sheets' EXP pools, to spend on their Pokémon",
-      onclick:()=>openSendEXP(x.per, `${x.per} EXP per player, straight off the calculator — tick who was actually there, then send.`)}, "📤 Send EXP"));
+      onclick:()=>openSendEXP(x.per, `${x.per} EXP per player by the book, straight off the calculator (the Extra EXP % is added on send) — tick who was actually there, then send.`)}, "📤 Send EXP"));
   };
   sigIn.addEventListener("input",recalc); plIn.addEventListener("input",recalc);
   body.append(inRow, out); recalc();
@@ -44935,12 +45424,12 @@ function openEncDifficulty(enc){
    per-kill payout, so its inputs start from these defaults every time and are never saved. */
 const MON_EXP_SIG = 1, MON_EXP_PLAYERS = 3;
 function openMonExpCalc(p){
-  const base = p.level||0;
-  const boss = isBoss(p);        // a Boss's Experience is never divided (Running the Game p.487)
+  const boss = isBoss(p), bars = bossXPBars(p);
+  const base = (p.level||0) * bars;   // a Boss counts once per HP bar, then divides (house rule)
   const body = el("div",{});
   body.append(el("div",{class:"card",style:"background:var(--panel-2);margin:0 0 12px"},
     el("div",{class:"inline",style:"justify-content:space-between;gap:8px"},
-      el("span",{}, encMonName(p)), el("span",{class:"muted small"}, `Lv ${base}`)),
+      el("span",{}, encMonName(p)), el("span",{class:"muted small"}, boss ? `Lv ${p.level} × ${bars} HP bars` : `Lv ${base}`)),
     el("div",{class:"inline",style:"justify-content:space-between;gap:8px;border-top:1px solid var(--line);margin-top:6px;padding-top:6px;font-weight:800"},
       el("span",{},"Base Experience Value"), el("span",{}, String(base)))));
   const sigIn = el("input",{type:"number",min:0,step:0.5,value:MON_EXP_SIG});
@@ -44950,26 +45439,27 @@ function openMonExpCalc(p){
   const out = el("div",{class:"card",style:"margin:0"});
   const recalc = ()=>{
     const sig = Math.max(0, parseFloat(sigIn.value)||0), pl = Math.max(1, parseInt(plIn.value)||1);
-    const total = Math.round(base*sig), per = boss ? total : Math.round(total/pl);
+    const total = Math.round(base*sig), per = Math.round(total/pl);
     out.innerHTML = "";
     out.append(
       el("div",{style:"font-size:15px"}, `${base} Base × ${sig} modifier = `, el("b",{},String(total)), " total XP"),
-      el("div",{style:"font-size:22px;font-weight:800;margin-top:6px;color:var(--accent)"}, `${per} XP per player`),
-      boss
-        ? el("div",{class:"small",style:"margin-top:4px;color:var(--accent);font-weight:600",
-            title:"Running the Game p.487 — a Boss is meant to be worth as much to a party of five as to a party of two."},
-            `👹 Boss — its Experience is NOT divided, so every player gets the full ${total}. Each then splits their share among the Pokémon they used (Core p.460).`)
-        : el("div",{class:"small muted",style:"margin-top:4px"},
-            `${total} ÷ ${pl} player${pl===1?"":"s"}. Each player then splits their share among the Pokémon they used (Core p.460).`),
+      el("div",{style:"font-size:22px;font-weight:800;margin-top:6px;color:var(--accent)"}, `${expWithBonus(per)} XP per player`),
+      expBonusPct() ? el("div",{class:"small",style:"margin-top:2px;font-weight:600"},
+        `➕ ${per} by the book + ${expBonusPct()}% extra = ${expWithBonus(per)}`) : "",
+      boss ? el("div",{class:"small",style:"margin-top:4px;color:var(--accent);font-weight:600"},
+        `👹 Boss — worth Lv ${p.level} × ${bars} HP bars = ${base} Base, divided like any other enemy.`) : "",
+      el("div",{class:"small muted",style:"margin-top:4px"},
+        `${total} ÷ ${pl} player${pl===1?"":"s"}. Each player then splits their share among the Pokémon they used (Core p.460).`),
       el("button",{class:"btn-primary",style:"padding:6px 12px;margin-top:10px",
         title:"pick who was actually there — it lands in those sheets' EXP pools, to spend on their Pokémon",
-        onclick:()=>openSendEXP(per, `${per} EXP per player, straight off the calculator — tick who was actually there, then send.`)}, "📤 Send EXP"));
+        onclick:()=>openSendEXP(per, `${per} EXP per player by the book, straight off the calculator (the Extra EXP % is added on send) — tick who was actually there, then send.`)}, "📤 Send EXP"));
   };
   sigIn.addEventListener("input",recalc); plIn.addEventListener("input",recalc);
-  if(boss) plIn.disabled = true;         // nothing to divide by — the whole amount goes to each player
+  const bonIn = expBonusInput(()=>recalc());
   body.append(el("div",{class:"fieldrow"},
     lbl("Modifier ×",sigIn,"1–1.5 minor · 2–3 average · 4–5 major"),
-    lbl("Players sharing XP",plIn, boss ? "a Boss's EXP is not divided" : "count Players, not Pokémon")), out);
+    lbl("Players sharing XP",plIn,"count Players, not Pokémon"),
+    lbl("Extra EXP %",bonIn,"house rule on top — 0 = by the book")), out);
   recalc();
   modal({title:`🧮 EXP — ${encMonName(p)}`, bodyNode:body});
 }
@@ -45057,7 +45547,7 @@ function renderEncounters(){
       onclick:()=>openEncDifficulty(cur)},"⚖ Difficulty"),
     isContestEnc ? "" : el("button",{class:"btn-primary",style:"padding:6px 12px",onclick:()=>openExpCalc(cur)},"🧮 Calculate EXP"),
     (typeof stageEncounterButton==="function" ? (stageEncounterButton(cur) || "") : "")));   // 🎭 run this act (stage.js)
-  if(!isContestEnc) setc.append(el("div",{class:"small muted",style:"margin-top:4px"}, `Base XP so far: `, el("b",{}, String(encounterBaseXP(cur))), ` (sum of enemy levels; Trainers count double, a Swarm counts its whole Multiplier). Significance ×${cur.sig}, ${cur.players} player${cur.players===1?"":"s"} — edit in Calculate EXP.`));
+  if(!isContestEnc) setc.append(el("div",{class:"small muted",style:"margin-top:4px"}, `Base XP so far: `, el("b",{}, String(encounterBaseXP(cur))), ` (sum of enemy levels; Trainers count double, a Swarm counts its whole Multiplier, a Boss once per HP bar). Significance ×${cur.sig}, ${cur.players} player${cur.players===1?"":"s"} — edit in Calculate EXP.`));
   const hideCb = el("input",{type:"checkbox"}); hideCb.checked = !!cur.hideTokens;
   hideCb.addEventListener("change",()=>{ cur.hideTokens=hideCb.checked; saveEnc(); });
   setc.append(el("label",{class:"inline",style:"gap:8px;margin-top:8px;cursor:pointer",
@@ -45659,13 +46149,14 @@ function expCard(opts){
   const cbs = [];
   const hint = el("span",{class:"small muted"});
   const paint = () => {
-    const n = expTargets().length, a = Math.abs(parseInt(expSend.amt)||0);
+    const n = expTargets().length, a = expWithBonus(Math.abs(parseInt(expSend.amt)||0));
     const each = expSend.split && n ? Math.floor(a/n) : a;
+    const bon = expBonusPct() && a ? ` (incl. +${expBonusPct()}% extra)` : "";
     count.textContent = `${n}/${rows.length} ticked`;
     hint.textContent = !a || !n ? ""
       : expSend.split ? `${each} EXP each — split ${n} way${n===1?"":"s"}`
-                        + (a-each*n ? `, ${a-each*n} left over` : "")
-      : `${each} EXP each · ${each*n} handed out in total`;
+                        + (a-each*n ? `, ${a-each*n} left over` : "") + bon
+      : `${each} EXP each · ${each*n} handed out in total` + bon;
   };
 
   const amt = el("input",{type:"number",min:0,step:1,placeholder:"EXP",style:"width:110px"});
@@ -45677,7 +46168,9 @@ function expCard(opts){
 
   const go = sign => {
     const targets = expTargets();
-    const a = Math.abs(parseInt(expSend.amt)||0);
+    const raw = Math.abs(parseInt(expSend.amt)||0);
+    // the bonus is a GIFT: taking back undoes exactly what was typed, never more
+    const a = sign > 0 ? expWithBonus(raw) : raw;
     if(!targets.length){ toast("Nobody is ticked — pick who this EXP is for."); return; }
     if(!a){ toast("Type an amount first"); return; }
     const each = expSend.split ? Math.floor(a/targets.length) : a;
@@ -45695,8 +46188,11 @@ function expCard(opts){
     el("label",{class:"inline",style:"gap:4px;font-size:12px;font-weight:700",
       title:"treat the amount as one pot and split it evenly between everyone ticked"},
       split, "split evenly"),
+    el("label",{class:"inline",style:"gap:4px;font-size:12px;font-weight:700",
+      title:"house-rule bonus added on top of the amount when you Send (not on Take back) — shared with the 🧮 calculators"},
+      "+", (()=>{ const b = expBonusInput(paint); b.style.width = "64px"; return b; })(), "% extra"),
     el("button",{class:"btn-primary",style:"padding:6px 12px",
-      title:"add this much EXP to every ticked sheet's pool",onclick:()=>go(1)},"📤 Send"),
+      title:"add this much EXP (plus the extra %) to every ticked sheet's pool",onclick:()=>go(1)},"📤 Send"),
     el("button",{class:"btn ghost danger",style:"padding:6px 12px",
       title:"take this much unspent EXP back out of their pools",onclick:()=>go(-1)},"－ Take back")));
   card.append(el("div",{class:"inline",style:"gap:10px;margin:6px 0 10px"}, hint,
@@ -51767,6 +52263,10 @@ function logRoll({ kind, label, who, headline, lines, atk, area, foe }){
                                                note: String(atk.moveRule.note||"").slice(0,160) } : null,
                     seFlat: Math.max(0, Math.round(atk.seFlat||0)),
                     defCSMode: (atk.defCSMode==="all" || atk.defCSMode==="positive") ? atk.defCSMode : null };
+  /* the single Accuracy Roll, for the Target Panel's hit/miss warnings (null on multi-rolls) */
+  if(atk && atk.acc && atk.acc.tot != null)
+    e.atk.acc = { tot: Math.round(+atk.acc.tot || 0), nat: Math.round(+atk.acc.nat || 0),
+                  ac: atk.acc.ac == null ? null : Math.round(+atk.acc.ac || 0) };
   /* The attacker's context (which Move, who threw it) and the Afflictions / Combat Stages the hit carries.
      Without them a hit applied later from the feed knew nothing about the Move: no drain, no Recoil,
      no on-hit Status. Whitelisted field by field like the rest. */
@@ -52822,6 +53322,7 @@ async function cloudConnect(campaign, name, gmCode, silent, viewer){
     migrateMapBgsToStorage();   // fire-and-forget: lift any legacy base64 map backgrounds into Storage
     migrateEncImagesToStorage();   // and any legacy base64 avatars/sprites baked into the encounters row
     migrateInlineImagesToStorage();   // …and the stragglers on the tokens row, the PC box and the sheets
+    try{ stripPlayerAurasSweep(); }catch(e){ console.error(e); }   // GM: no player Pokémon keeps Legendary Auras
     if(!silent) toast(`Connected to “${campaign}”${cloud.isGM?" as GM":""} ✓`);
   }catch(e){
     console.error(e); mode="local"; navReady = true;
@@ -53179,6 +53680,7 @@ function sendPokemonToRow(targetId, mon){
   const row = cloud.byId[targetId]; if(!row){ toast("Player not found"); return false; }
   const m = normPokemon({ ...mon, id: uid() });
   m.currentHP = null;                                   // arrives at full HP
+  if(isPlayerRow(row)) stripAuras(m);                   // Legendary Auras never travel to a player
   row.data.pokemon = row.data.pokemon || [];
   if(row.data.pokemon.filter(p=>p.onTeam).length >= partyCap(row.data.trainer)) m.onTeam = false;  // party full → box
   row.data.pokemon.push(m);
@@ -53322,6 +53824,7 @@ async function withdrawFromPC(mon, targetId){
      blanked here, and `currentHP == null` reads as "full" everywhere in the app, which quietly
      laundered every wound through a deposit-and-withdraw. */
   m.id = uid(); delete m._pcFrom; delete m._pcAt;
+  if(isPlayerRow(target)) stripAuras(m);               // Legendary Auras never travel to a player
   target.data.pokemon = target.data.pokemon || [];
   m.onTeam = target.data.pokemon.filter(p=>p.onTeam).length < partyCap(target.data.trainer);   // to party if there's room, else its box
   target.data.pokemon.push(m);
@@ -61937,6 +62440,9 @@ function attackTargetWidget({ dmg, type, physical, pierceImmune=false, pierceDR=
       { const felled = tokenHp(it.t).cur <= 0;
         const rx = reactionsNode(it.t, br, ctx, felled); if(rx) line.append(rx);
         const mr = moveReactionsNode(it.t, br, ctx, felled); if(mr) line.append(mr); }   // Counter / Mirror Coat
+      /* ✨ Legendary Auras that punish whoever hits the Possessor (Peace, Love, Pathogen, Death, Knowledge, Equilibrium) */
+      try{ const lostA = Math.max(0, before - (br.afterHP == null ? before : br.afterHP)) + Math.max(0, br.tempSoaked || 0);
+        const an = await auraOnHit(it.t, br, ctx, A0, atkTok0, lostA); if(an) line.append(an); }catch(e){ console.error("aura on-hit", e); }
       { const dm = dismountCheckNode(map, it.t, br, ctx); if(dm) line.append(dm); }   // 🐎 ¼ Max HP / Push shakes a rider's seat
       out.append(line);
     }
@@ -63149,6 +63655,7 @@ function openTokenMenu(token, map){
         if(note) auw.append(el("div",{class:"small muted",style:"margin-bottom:4px",html:"ℹ "+note}));
         p.auras.forEach(an=>auw.append(auraRow(an, null, info.editable?p:null,
           info.editable?(()=>{ saveEnc(); reopenTokenMenu(token,map); }):null)));
+        if(info.editable){ const act = auraActionsNode(p, ()=>reopenTokenMenu(token,map), ()=>saveEnc()); if(act) auw.append(act); }
         wrap.append(auw);
       }
     }
