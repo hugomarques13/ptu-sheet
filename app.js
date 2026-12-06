@@ -48284,6 +48284,7 @@ function simUnknownMoves(obj, isT){
 }
 /* Frequency budget. At-Will is free; EOT is once a round; Scene/Daily are a per-battle allowance. */
 function simCanUse(u, atk, cfg){
+  if(u.peace && u.peace.has(atk.name)) return false;      // ✨ Peace Aura: Disabled by hitting the Possessor
   if(!cfg.useFreq) return true;
   if(cfg.useStatus && hasStatus(u.obj,"suppressed") && freqInfo(atk.freq).kind!=="atwill") return false;
   const fi = freqInfo(atk.freq);
@@ -48557,6 +48558,7 @@ function simStrike(B, A, atk, D, round){
   if(done>0 && consumeDamageBuffs(D.obj)) D.bust();               // Excited & co. are spent absorbing it
   if(cfg.useStatus && hasStatus(D.obj,"sleep") && done>0) simCure(D, "sleep");   // damage wakes it
   if(before>0 && D.hp<=0) A.kos++;
+  if(done>0 && (D.obj.auras||[]).length) simAuraOnHit(B, A, atk, D, done, round);   // ✨ Peace, Love & co.
   // what the swing cost its own user
   // Rock Head / Rock Head [Errata] / Reckless-proof hides: "the user ignores the Recoil keyword"
   const rockHead = hasAbility(A.obj,"Rock Head") || hasAbility(A.obj,"Rock Head [Errata]");
@@ -48565,6 +48567,34 @@ function simStrike(B, A, atk, D, round){
   return done;
 }
 
+/* ✨ The on-hit Legendary Auras inside the Simulator — the same rules auraOnHit runs at the table
+   (v756): Peace Disables the Move that hit (a Struggle Attack isn't a Move), and once every Move the
+   attacker knows is Disabled its Attack and Sp.Atk sit at −6; Love's d20 ≤5 bounces ¼ back as
+   Recoil; Pathogen Infects (Poisoned + Burned through immunity); Knowledge Suppresses; Equilibrium
+   hands the HP loss straight back. Each simulated fighter is a clone, so nothing leaks to a sheet. */
+function simAuraOnHit(B, A, atk, D, done, round){
+  const V = D.obj;
+  if(auraUsable(V, "Peace") && !/struggle/i.test(atk.name)){
+    A.peace = A.peace || new Set();
+    if(!A.peace.has(atk.name)){
+      A.peace.add(atk.name);
+      B.log && B.log.push(`      \u{1F54A} Peace: ${A.name}'s ${atk.name} is Disabled`);
+      const known = knownMoveNames(A.obj);
+      if(known.length && known.every(n => A.peace.has(n)) && !A.peaceLow){
+        A.peaceLow = true; A.obj.cs = A.obj.cs || {}; A.obj.cs.atk = -6; A.obj.cs.spatk = -6; A.bust();
+        B.log && B.log.push(`      \u{1F54A} every Move ${A.name} knows is Disabled — Attack/Sp.Atk −6`);
+      }
+    }
+  }
+  if(auraUsable(V, "Love") && simD20() <= 5) simHurt(B, A, Math.max(1, Math.floor(done/4)), "\u{1F498} Love Recoil", round);
+  if(B.cfg.useStatus && auraUsable(V, "Pathogen") && simD20() <= 5){
+    const st = A.obj.statuses = A.obj.statuses || [];
+    let n = 0; ["poisoned","burned"].forEach(k => { if(!st.includes(k)){ st.push(k); n++; } });
+    if(n){ A.bust(); B.log && B.log.push(`      \u{1F9A0} Pathogen: ${A.name} is Infected`); }
+  }
+  if(B.cfg.useStatus && auraUsable(V, "Knowledge")){ const def = statusByKey.get("suppressed"); if(def) simInflict(A, def); }
+  if(auraUsable(V, "Equilibrium")) simHurt(B, A, done, "\u2696 Equilibrium", round);
+}
 /* Type-absorbing Abilities inside the Simulator — the same TYPE_ABSORB_ABILITIES registry the table
    runs on. A simulated fighter is a deep clone (simUnit), so paying the reward out here moves the
    simulated battle without touching a real sheet: a Lanturn thrown at an Electric side now heals off
