@@ -25710,16 +25710,21 @@ function statusMoveApplyNode(actor, m, rows, o){
     }
     card.append(row, res);
   } else if(foeFxDeferred()){
-    card.append(el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px",
+    /* a Status Move reaches the GM's 🎲 Rolls feed by itself — with a 🎯 Choose targets button — the moment it is
+       rolled; the button stays as the way to re-send after un-ticking a row */
+    const sendBtn = el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px",
       title:"the GM picks who this Move caught, and whether it hit, from the \u{1F3B2} Rolls feed",
-      onclick:(ev) => {
-        const P = bundle();
-        if(!P.fx.length){ toast("Nothing is ticked"); return; }
-        foeFxDeclare({ fx:"statusmove", caster:actor, icon:"\u{1F3AF}", name:m.name || "Status Move", P,
-          headline:labels().join(" \u00b7 "), lines: o.accLine ? [o.accLine] : [] });
-        ev.currentTarget.disabled = true; ev.currentTarget.textContent = "\u{1F4E8} Sent to the GM";
-        toast(`\u{1F3AF} ${m.name} sent to the GM \u2014 they pick who it caught`);
-      } }, "\u{1F4E8} Send it all to the GM\u2026"));
+      onclick:() => send(true) }, "\u{1F4E8} Send it all to the GM\u2026");
+    const send = (manual) => {
+      const P = bundle();
+      if(!P.fx.length){ if(manual) toast("Nothing is ticked"); return; }
+      foeFxDeclare({ fx:"statusmove", caster:actor, icon:"\u{1F3AF}", name:m.name || "Status Move", P,
+        headline:labels().join(" \u00b7 "), lines: o.accLine ? [o.accLine] : [] });
+      sendBtn.disabled = true; sendBtn.textContent = "\u{1F4E8} Sent to the GM";
+      toast(`\u{1F3AF} ${m.name} sent to the GM \u2014 they pick who it caught`);
+    };
+    card.append(sendBtn);
+    if(o.auto) send(false);
   } else card.append(el("div", { class:"small muted", style:"margin-top:4px" },
     "No targets on a Map \u2014 put these on the target's own sheet by hand."));
   return card;
@@ -35420,6 +35425,10 @@ function openApplyRestorative(t, rerender, persist, opts){
       toast(`🧪 ${ownerLabel(o)}: ${done.join(", ") || "no change"}  (${how})`
         + (hasFeatureLoose(t,"Front Line Healer") ? " · you gain 5 DR for a Round" : ""));
       if(eotBack.length) toast(`↺ You took your turn — EOT back off cooldown: ${eotBack.join(", ")}`);
+      /* 🎲 the GM's feed keeps a line for it (tracking only — everything above has already landed) */
+      logRoll({ kind:"heal", label:`🧪 ${def ? def.name : "Restorative"}`, who:ownerLabel(t),
+        headline:`${ownerLabel(o)}: ${done.join(", ") || "no change"}`,
+        lines:[how, opts.stayWithUs ? "Stay With Us!" : "", eotBack.length ? `EOT back off cooldown: ${eotBack.join(", ")}` : ""] });
       (rerender||renderBattle)();
     }}, opts.stayWithUs ? "🚑 Save them" : "🧪 Apply it"),
   ]});
@@ -43241,7 +43250,8 @@ mons:[
       + "  The GM's +1 is for what the engine can't see (taking a hit for an ally, a great line).\n"
       + "  FLOURISH (a button per Trainer in the dock): once a round, a Standard Action playing to the house, DC 16 —\n"
       + "  Acrobatics (Act I), Charm or Focus (Act II), Charm or Guile (Act III).\n"
-      + "• ACT III: 10 Ovation is a STANDING OVATION — Medea stops the play and hands over the badge.",
+      + "• PAY: the house pays prize money for the Ovation each act ends on — ₽200 / ₽300 / ₽400 per point (Act I / II / III)\n"
+      + "  to every challenger Trainer, paid automatically at the \u{1F3AD} Curtain. 10 Ovation is a STANDING OVATION (full pay).",
     waves:[
       { name:"Act I · The Ballet", ring:0, sig:4, perFoe:2, stage:{act:1, kind:"ballet", show:"psychicgym"},
         note:"\u{1FA70} THE BALLET — Swan Lake into The Firebird, danced by the whole company. No timer: the act ends when one\n"
@@ -43449,8 +43459,8 @@ mons:[
              + "• Aeëtes has Contrary: Superpower RAISES its Attack and Defense. Coro's Shadow Tag pins one challenger for\n"
              + "  5 turns. Pierrot's Teeter Dance confuses everything next to it, and its Mirror Coat sends a special hit\n"
              + "  back double.\n"
-             + "• WIN: knock out every one of her performers, or a STANDING OVATION (10 Ovation this act) — she stops the\n"
-             + "  play and hands over the badge. That is the only mercy in the building.\n"
+             + "• WIN: knock out every one of her performers. No mercy in the building: a STANDING OVATION no longer ends\n"
+             + "  the play — it only pays the house's full prize money at the Curtain.\n"
              + "⚗ SIM (damage only, against the live sheets at full HP, 2026-11-12): the challengers win about 51% with\n"
              + "  Hécate un-Mega'd and about 47% if it were Mega from round 1, losing about 15 of their 18 Pokémon. It\n"
              + "  can't see the Script, the Plot Twists, Hypnosis or the Nurse's potions, so it plays harder still.\n"
@@ -58854,8 +58864,15 @@ async function toggleBattle(map){
     : `Battle mode off${battleEndedN ? ` — combat effects ended on ${battleEndedN} creature${battleEndedN===1?"":"s"}` : ""}`);
 }
 async function newRound(map){
-  resetMapMovement(map); refreshSwarmRounds(map); mapTokensSave(); renderMap();
-  toast("↺ New round — movement reset");
+  /* a new round is a new round: the counter ticks (it used to stay put unless ▶ wrapped the order, which left
+     the 🎭 stage dock — Ovation's "no damage this round" — and every round-timed effect stuck on round 1) */
+  const meta = activeMapMeta();
+  meta.initRound = (meta.initRound || 1) + 1;
+  resetMapMovement(map); refreshSwarmRounds(map);
+  if(typeof contestOnRoundWrap === "function") try{ contestOnRoundWrap(meta.initRound); }catch(e){ console.error(e); }
+  if(typeof stageOnRoundWrap === "function") try{ stageOnRoundWrap(meta.initRound, map); }catch(e){ console.error(e); }
+  mapMetaSave(); mapTokensSave(); renderMap();
+  toast(`↺ Round ${meta.initRound} — movement reset`);
 }
 /* Swarm Points refresh once per ROUND (Core p.478 "each turn" = each time the swarm comes up in
    the order), so every round boundary — ▶ wrapping, ↺ New round, 🔁 Reset rounds — refills them

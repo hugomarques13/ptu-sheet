@@ -45,6 +45,9 @@ const STAGE_TWISTS = [
 ];
 const STAGE_FLOURISH_DC = 16;
 const STAGE_OVATION_MAX = 10;
+/* 💰 the house pays for the show: prize money per point of Ovation, per challenger Trainer, when the curtain falls */
+const STAGE_PAY_PER_POINT = { 1:200, 2:300, 3:400 };
+const stagePayPer = run => STAGE_PAY_PER_POINT[(run && run.act) || 1] || 200;
 const STAGE_CRESCENDO_MAX = 6;
 
 const stIsDance  = m => STAGE_DANCES.has(moveKey((m && m.name) || m || ""));
@@ -478,17 +481,19 @@ async function stageIntermission(){
   const run = stageRun(); if(!run || !isGM()) return;
   const ov = stageOvation(run).n;
   const next = stageNextEnc(run);
-  if(!confirm(`End ${run.encName}?\n\nOvation ${ov}.\n`
+  const pay = stagePayPer(run) * ov;
+  if(!confirm(`End ${run.encName}?\n\nOvation ${ov} → each challenger Trainer is paid ${fmtMoney(pay)}.\n`
              + `Every challenger on this board is restored to full HP and cured of Status Conditions (fainted ones included), `
              + `and it becomes a new Scene. Injuries and spent Daily Moves stay.`)) return;
-  let healed = 0;
+  let healed = 0, paid = 0;
   if(mode === "cloud"){
     try{ await revPoll(); }catch(e){}
     const toks = stageToks(run);
     const rows = playerRestRows().filter(r => toks.some(t => t.link && t.link.sheetId === r.id));
     rows.forEach(r => {
       const c = r.data; applyEndScene(c);
-      const t = c.trainer; if(t){ clearAllStatuses(t); t.currentHP = trainerDerived(t).hp; }
+      const t = c.trainer; if(t){ clearAllStatuses(t); t.currentHP = trainerDerived(t).hp;
+        if(pay > 0 && moneyChange(t, pay, `\u{1F3AD} ${run.encName}: Ovation ${ov}`, { kind:"payday" }) > 0) paid++; }
       (c.pokemon || []).filter(p => p.onTeam !== false).forEach(p => { clearAllStatuses(p); p.currentHP = pokeDerived(p).maxHP; });
       cloudUpsert(r); healed++;
     });
@@ -499,7 +504,7 @@ async function stageIntermission(){
              nextId:next ? next.id : null, nextName:next ? next.name : null, mapId:run.mapId };
   d.run = null;
   stageSave();
-  toast(`\u{1F3AD} Curtain. Ovation ${ov} · ${healed} challenger sheet${healed === 1 ? "" : "s"} restored`);
+  toast(`\u{1F3AD} Curtain. Ovation ${ov} · ${paid} Trainer${paid === 1 ? "" : "s"} paid ${fmtMoney(pay)} · ${healed} challenger sheet${healed === 1 ? "" : "s"} restored`);
 }
 function stageStop(){
   if(!isGM()) return;
@@ -527,9 +532,9 @@ function stageProcess(run){
       if(list.length) stageLocal.follows.push({ id:e.id, move:e.move, who:e.who, list });
     }
   });
-  if(run.kind === "play" && !stageLocal.standing && stageOvation(run).n >= STAGE_OVATION_MAX){
+  if(!stageLocal.standing && stageOvation(run).n >= STAGE_OVATION_MAX){
     stageLocal.standing = true;
-    toast("\u{1F339} STANDING OVATION — Medea stops the play. The badge is theirs.");
+    toast("\u{1F339} STANDING OVATION — the house is on its feet. Full pay when the curtain falls.");
   }
 }
 
@@ -584,11 +589,14 @@ function stageDockNode(run, last){
   const ovSec = el("div", {});
   ovSec.append(el("div", { class:"sd-lbl" }, `\u{1F3AD} Ovation ${ov.n} / ${STAGE_OVATION_MAX}`), stageBar(ov.n, STAGE_OVATION_MAX));
   if(ov.log.length) ovSec.append(el("div", { class:"sd-log" }, ov.log.slice(-3).reverse().map(l => `${l.d > 0 ? "+" : "−"}${Math.abs(l.d)} ${l.why}`).join(" · ")));
-  if(run.kind === "play" && ov.n >= STAGE_OVATION_MAX) ovSec.append(el("div", { class:"sd-big" }, "\u{1F339} STANDING OVATION — Medea stops the play. The badge is theirs."));
+  ovSec.append(el("div", { class:"sd-log" }, `\u{1F4B0} The house pays ${fmtMoney(stagePayPer(run))} per Ovation point to each challenger Trainer when the curtain falls — ${fmtMoney(stagePayPer(run) * ov.n)} right now.`));
+  if(ov.n >= STAGE_OVATION_MAX) ovSec.append(el("div", { class:"sd-big" }, "\u{1F339} STANDING OVATION — the house is on its feet. Full pay."));
   const ovRow = el("div", { class:"sd-row", style:"margin-top:4px" });
   if(gm) stageFlourishTrainers(run).forEach(t => ovRow.append(stageBtn(`\u{1F3AD} Flourish: ${ownerLabel(t)}`, () => stageFlourish(t),
     `Standard Action, once a round: ${kind.flourish.join(" or ")} vs DC ${STAGE_FLOURISH_DC} — +1 Ovation on a pass`)));
   if(gm){
+    ovRow.append(stageBtn("⏭ Next round", () => { try{ newRound(activeMap()); }catch(e){ console.error(e); } },
+      "Tick the round counter by hand (the same as ↺ New round) — for tables that don't step through the initiative order"));
     ovRow.append(stageBtn("+1", () => stageAppend({ k:"cheer", n:1, why:"the GM: a moment the house loved" }), "a cheer the engine can't see (taking a hit for an ally, a great line)"));
     ovRow.append(stageBtn("−1", () => stageAppend({ k:"cheer", n:-1, why:"the GM: the house is bored" })));
   }
