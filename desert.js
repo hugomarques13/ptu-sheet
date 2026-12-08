@@ -107,7 +107,8 @@ function desertScaleFight(f, st){
   // and a Mega Evolution is worth about half again its Level. This is why a 3-bar, 2-Mega gym reads far above
   // its raw Levels instead of the old ×1.6 that pretended bars and Megas were free.
   const MEGA_MULT = 1.5;
-  const wt  = m => Math.max(1, m.boss || 1) * Math.max(1, m.swarm || 1) * (m.mega ? MEGA_MULT : 1);
+  // a phased Boss weighs its WHOLE fight — the total HP bars across every form it regrows through (m.phaseBars)
+  const wt  = m => Math.max(1, m.boss || 1, m.phaseBars || 1) * Math.max(1, m.swarm || 1) * (m.mega ? MEGA_MULT : 1);
   const eff = s => mons().reduce((n, m) => n + lvOf(m, s) * wt(m), 0)
                  + trainers.reduce((n, t) => n + tlvOf(t, s) * 2 * Math.max(1, t.boss || 1), 0);
   const top = hi * everyday;
@@ -174,7 +175,7 @@ function desertScaleFight(f, st){
 }
 function desertMonSpec(m){
   const s = { s:m.s, lv:m.lv };
-  ["nick","boss","mega","abil","moves","held","role","tutor","nature"].forEach(k => { if(m[k] != null) s[k] = m[k]; });
+  ["nick","boss","mega","abil","moves","held","role","tutor","nature","image","phases","size","rekindle"].forEach(k => { if(m[k] != null) s[k] = m[k]; });
   if(m.swarm && m.swarm > 1) s.swarm = m.swarm;
   return s;
 }

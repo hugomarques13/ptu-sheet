@@ -5637,6 +5637,73 @@ const BOSS_STAGGER_EFFECTS = [
   "Cured of one Volatile Status Affliction",
 ];
 
+/* ===== Boss PHASES (homebrew) ============================================================
+   A phased boss "regrows" into a stronger form instead of fainting. It carries p.phases (an
+   ordered list of forms) and p.phase (the current index). Each phase is a full override that
+   applyBossPhase lays down: picture (p.image), map footprint (p.phaseSize squares), Level
+   (p.phaseBaseLv + ph.lvOff, so it still scales to the party), HP bars (refilled), moveset and
+   Abilities. The GM steps it forward BY HAND with the \u27F3 Regrow button when a phase's bars
+   run out \u2014 only the FINAL phase's bars gone is a true faint. Built reusable: Vulpoxen is the
+   first, and it will gain more forms later. */
+function bossPhaseList(p){ return (p && Array.isArray(p.phases) && p.phases.length) ? p.phases : null; }
+function isPhasedBoss(p){ return !!bossPhaseList(p); }
+function bossPhaseIndex(p){ const l = bossPhaseList(p); return l ? Math.max(0, Math.min(l.length-1, p.phase|0)) : 0; }
+function bossPhaseCur(p){ const l = bossPhaseList(p); return l ? l[bossPhaseIndex(p)] : null; }
+function applyBossPhase(p, i){
+  const list = bossPhaseList(p); if(!list) return;
+  i = Math.max(0, Math.min(list.length-1, i|0));
+  const ph = list[i] || {};
+  p.phase = i;
+  if(typeof p.phaseBaseLv !== "number") p.phaseBaseLv = p.level || 1;
+  if(ph.image !== undefined) p.image = ph.image;
+  const lv = Math.max(1, Math.min(100, p.phaseBaseLv + (ph.lvOff|0)));
+  p.level = lv; p.xp = xpForLevel(lv);
+  if(ph.stats){ STATS.forEach(([k])=>{ p.stats[k] = p.stats[k] || {added:0}; });
+    Object.entries(ph.stats).forEach(([k,v])=>{ if(p.stats[k]) p.stats[k].added = Math.max(0, v|0); }); }
+  if(Array.isArray(ph.moves) && ph.moves.length)
+    p.moves = ph.moves.filter(m => moveByName.get(String(m).toLowerCase())).slice(0,6);
+  if(Array.isArray(ph.abilities) && ph.abilities.length)
+    p.abilities = ph.abilities.filter(a => abilityByName.has(String(a).toLowerCase()));
+  p.phaseSize = Math.max(1, Math.min(4, (ph.size|0) || 1));
+  p.rekindleFoes = !!ph.rekindle;
+  // (re)lay the Boss Template at this phase's bar count, fully healed
+  const bars = Math.max(1, Math.min(12, (ph.bars|0) || (p.boss && p.boss.actions) || 1));
+  if(!isBoss(p)) toggleBoss(p);
+  p.boss.actions = bars; p.boss.curBar = bars; p.boss.halfInjuryGiven = false; normBoss(p);
+  p.currentHP = bossBarMax(p);
+  p.auras = legendaryAurasFor(p.species); if(typeof initAuraActive === "function") initAuraActive(p);
+}
+function bossPhaseAdvance(p){
+  const list = bossPhaseList(p); if(!list) return false;
+  const i = bossPhaseIndex(p);
+  if(i >= list.length-1) return false;      // final phase \u2014 nothing left to regrow into
+  applyBossPhase(p, i+1);
+  const ph = bossPhaseCur(p);
+  toast(`\u{1F525} ${ownerLabel(p)} does not fall \u2014 it REGROWS into ${ph && ph.name ? ph.name : "its next form"} (Phase ${i+2}/${list.length})`);
+  return true;
+}
+/* The corrupted Heart / Rekindling: a Pokemon flagged rekindleFoes stands a fallen FOE back up as
+   its Ghost revenant at half HP (Rekindling's own effect, turned on the enemy). Offered from the
+   \u{1F4A5} Apply widget the moment one falls (corpseApplyOffers). */
+function vulpoxenRekindleRaise(V, tg, vTok){
+  const o = tg.obj, tok = tg.tok;
+  const mx = ownerMaxHP(o) || 1;
+  o.statuses = (o.statuses || []).filter(k => k !== "knockedOut");
+  o.currentHP = Math.max(1, Math.floor(mx / 2));
+  o.typeShift = { type:"Ghost", src:"Revenant" };     // returns as a Ghost-Type revenant (Rekindling)
+  o.revenantOf = ownerLabel(V);
+  o.revenantInjury = true;                            // +1 Injury at the end of the Scene (by hand / End Scene)
+  /* The ally flag only flips an ENCOUNTER creature to the party's side; a player's own Pokemon
+     raised onto the enemy side has no flag, so the table moves it across by hand. */
+  if(tok){ try{ commitTokenSource(tok, { ally:true }); }catch(e){} }
+  logRoll({ kind:"feature", label:"Rekindling (the corrupted Heart)", who:ownerLabel(V),
+    headline:`\u{1F525} ${tg.name} rises as a revenant`,
+    lines:[`${tg.name} is back up at ${o.currentHP} HP, a Ghost-Type revenant serving ${ownerLabel(V)} until the end of the Scene`,
+           "move it to its new side by hand", "it takes one Injury at the end of the Scene"] });
+  toast(`\u{1F525} ${tg.name} rises as ${ownerLabel(V)}'s revenant (${o.currentHP} HP, Ghost-Type) \u2014 move it to its side by hand`);
+  return true;
+}
+
 /* ===================================================================
    Frequency & use-tracking (Scene / Daily limited uses)
    Moves, Abilities and Features carry a `frequency`; Scene/Daily ones
@@ -17725,6 +17792,23 @@ function corpseApplyOffers(hits, out){
         out.append(b);
       });
     }
+  });
+  /* Vulpoxen's corrupted Rekindling \u2014 a Pokemon flagged rekindleFoes raises a fallen FOE as its revenant */
+  mapTokensFor(map.id).forEach(tok => {
+    if(tokenIsDown(tok)) return;
+    const L = tok.link ? tokenLinked(tok) : null, V = L && !L.missing ? L.obj : null;
+    if(!V || V.species === undefined || !V.rekindleFoes) return;
+    felled.filter(v => v.t !== tok && v.obj.species !== undefined && tokensAreFoes(tok, v.t)
+                   && !v.obj.revenantOf && tokenTileGap(tok, v.t) <= 6).forEach(v => {
+      const b = el("button",{class:"btn-secondary",style:"padding:2px 8px;margin:3px 0"});
+      b.textContent = `\u{1F525} ${ownerLabel(V)} \u2014 Rekindle ${v.name} as a Ghost revenant on its side (back up at \u00BD HP)`;
+      b.onclick = () => {
+        if(vulpoxenRekindleRaise(V, { obj:v.obj, tok:v.t, name:v.name }, tok)){
+          b.disabled = true; b.textContent = `\u2714 ${v.name} rises as a revenant`; try{ renderMap(); }catch(e){}
+        }
+      };
+      out.append(b);
+    });
   });
 }
 /* the Right Arm's strip, read once per Apply widget: the stat <select> the GM sets, or null */
@@ -43516,6 +43600,15 @@ function gauntletMon(spec){
   }
   if(spec.mega && getSpecies(spec.mega)) megaEvolve(p, spec.mega, ()=>{});
   if(spec.boss){ toggleBoss(p); p.boss.actions = spec.boss; p.boss.curBar = spec.boss; normBoss(p); }
+  if(spec.image) p.image = spec.image;
+  if(Array.isArray(spec.phases) && spec.phases.length){
+    p.phases = spec.phases.map(ph => Object.assign({}, ph));
+    p.phaseBaseLv = p.level || spec.lv || 1;
+    p.phase = 0; applyBossPhase(p, 0);
+  } else {
+    if(spec.rekindle) p.rekindleFoes = true;
+    if(spec.size) p.phaseSize = Math.max(1, Math.min(4, spec.size|0));
+  }
   if(spec.augs) p.augs = spec.augs.map(a => Object.assign({}, a));
   /* `swarm: n` builds the creature as ONE Swarm token of Multiplier n (Core p.478), at full HP. */
   if(spec.swarm){
@@ -44120,6 +44213,27 @@ function swarmCard(p){
    top, HP bars, then the mechanics unique to this template. */
 /* Boss Template card — works for both encounter Pokémon and Trainers (owner-generic, see the
    bossBarMax/bossOwnerName discriminators above). */
+function bossPhaseNode(owner){
+  const list = bossPhaseList(owner); if(!list) return el("span",{style:"display:none"});
+  const i = bossPhaseIndex(owner), ph = list[i] || {}, last = i >= list.length-1;
+  const box = el("div",{style:"margin-top:10px;padding:8px;border:1px solid var(--accent);border-radius:8px;background:var(--panel)"});
+  box.append(el("div",{style:"font-weight:800"}, `\u{1F525} Phase ${i+1} of ${list.length}${ph.name ? " \u2014 " + ph.name : ""}`));
+  if(ph.note) box.append(el("div",{class:"small muted",style:"margin:4px 0"}, ph.note));
+  if(!last){
+    const nx = list[i+1] || {}, atZero = isBoss(owner) && owner.boss.curBar <= 0;
+    box.append(el("button",{class:"btn-primary",style:"padding:6px 12px;margin-top:4px",
+      title:"Instead of fainting, it regrows into its next, stronger form \u2014 picture, size, HP bars, moves and Abilities all change, and every bar comes back.",
+      onclick:()=>{ if(bossPhaseAdvance(owner)){ saveEnc(); try{ renderMap(); }catch(e){} renderEncounters(); } }},
+      `\u27F3 Regrow \u2192 Phase ${i+2}${nx.name ? " (" + nx.name + ")" : ""}`));
+    box.append(el("div",{class:"small muted",style:"margin-top:4px"},
+      atZero ? "Its bars are spent \u2014 Regrow it now (it does not faint)."
+             : "Regrow it when this phase's bars run out \u2014 the bars refill into the stronger form."));
+  } else {
+    box.append(el("div",{class:"small muted",style:"margin-top:4px;font-weight:700"},
+      "Final phase \u2014 when these bars are gone, it falls for good."));
+  }
+  return box;
+}
 function bossCard(owner){
   const b = owner.boss, barMax = bossBarMax(owner), isMon = owner.species!==undefined;
   const wrap = el("div",{class:"card",style:"background:var(--panel-2);margin:8px 0 0;border:1px solid var(--accent)"});
@@ -44157,6 +44271,7 @@ function bossCard(owner){
   }
   wrap.append(el("div",{class:"small muted",style:"margin-top:6px;font-weight:700"},
     `HP bars — ${b.curBar} of ${b.actions} left · ${bossTotalHP(owner)} / ${bossMaxTotalHP(owner)} total`), bars);
+  if(isPhasedBoss(owner)) wrap.append(bossPhaseNode(owner));
   /* Rogue Mega: a Mega Evolved Pokemon wearing the Boss Template. Nothing to switch on - the two
      together are the variant - so the card just states the extra rule it is already applying. */
   if(isRogueMega(owner)) wrap.append(el("div",{class:"small",style:"margin-top:8px;padding:6px 8px;border:1px solid var(--accent);border-radius:8px;font-weight:600"},
@@ -47489,6 +47604,8 @@ function massiveSchoolTokenFoot(t){
   if(mon && isMassiveSchool(mon)){
     f = massiveSchoolFoot(mon);
     f.full = massiveSchoolFullFoot(mon);
+  } else if(mon && (mon.phaseSize|0) > 1){        // a phased Boss grows its footprint as it regrows
+    const z = Math.max(1, Math.min(4, mon.phaseSize|0)); f = { w:z, h:z };
   }
   if(msFootCache) msFootCache.set(t.id, f);
   return f;
@@ -52822,7 +52939,7 @@ function callRingsHere(call){ return callCanAnswer(call); }
    they own, so a call the GM is a party to is never just "Listening in". A bystander on a public call
    between other people still only listens. */
 function callCanTalk(call){ return !!call && callMyJoinedEnds(call).length > 0; }
-function callCanHangUp(call){ return !!call && (!!cloud.isGM || callMyEnds(call).length > 0); }
+function callCanHangUp(call){ return !!call && callMyEnds(call).length > 0; }
 /* place a call: `to` is one end or a list of ends (a group call). The caller is on the line at once; the
    rest ring until they pick up. */
 function placeCall(from, to, priv){
@@ -52850,22 +52967,22 @@ function endCall(id){
   cloud.rolls.data.calls = phoneCalls().filter(c => c.id !== id);
   saveRolls(); renderCallOverlay();
 }
-/* drop the ends this screen controls. If that takes out the caller, or leaves the caller with nobody,
-   the call is over. The GM, and the caller, END the whole call; anyone else just leaves it. */
+/* drop the ends this screen controls. The call lives on as long as two people are still on the line and
+   at least one of them has joined — so the person who STARTED the call hanging up is just one more
+   person leaving, and everyone else keeps talking. Only the GM's SHUT DOWN (endCall) kills it outright. */
 function dropMyEnds(id, ringingOnly){
   const c = phoneCallById(id); if(!c) return;
   const mine = {}; (ringingOnly ? callMyRingingEnds(c) : callMyEnds(c)).forEach(e => mine[endKey(e)] = 1);
+  if(!Object.keys(mine).length) return;
   c.parts = callEnds(c).filter(e => !mine[endKey(e)]);
   if(c.joined) Object.keys(mine).forEach(k => { delete c.joined[k]; });
-  const others = c.parts.filter(e => !sameEnd(callCaller(c), e));
-  if(!c.parts.some(e => sameEnd(callCaller(c), e)) || !others.length){ endCall(id); return; }
+  const anyJoined = c.parts.some(e => endJoined(c, e));
+  if(c.parts.length < 2 || !anyJoined){ endCall(id); return; }
   saveRolls(); renderCallOverlay();
 }
-function leaveCall(id){
-  const c = phoneCallById(id); if(!c) return;
-  if(cloud.isGM || callIAmCaller(c)){ endCall(id); return; }
-  dropMyEnds(id, false);
-}
+/* HANG UP: leave the call myself (drop every end this screen controls). The caller leaving no longer
+   ends it for everyone — the call carries on without them. */
+function leaveCall(id){ dropMyEnds(id, false); }
 function declineCall(id){ dropMyEnds(id, true); }
 // kept so older call sites / saved rows keep working
 function hangUpCall(id){ endCall(id); }
@@ -53178,6 +53295,7 @@ function openPhone(){
   }
   modal({ title:"\u{1F4F1} Phone", bodyNode:body, footNodes:[
     gm ? el("button",{class:"btn-secondary",onclick:()=>editContact(null)},"\uFF0B New contact") : "",
+    gm ? el("button",{class:"btn-secondary",onclick:openGmGroupCall},"\u{1F465} Group call") : "",
     !gm ? el("button",{class:"btn-secondary",onclick:openGroupCall},"\u{1F465} Group call") : "",
     el("button",{class:"btn-primary",onclick:closeModal},"Close") ]});
 }
@@ -53319,6 +53437,80 @@ function openGroupCall(){
   paint();
   modal({ title:"\u{1F465} Group call", bodyNode: el("div",{}, countNote, body, kindWrap),
     footNodes:[el("button",{class:"btn-secondary",onclick:openPhone},"\u2039 Back")] });
+}
+/* GM: build a conference from any mix of contacts, the GM's own NPC sheets and players, and pick which
+   one places the call. The caller is on the line at once; everyone else rings and picks up on their own
+   screen (the GM answers for their own NPCs/contacts). More than two can share one call. */
+function openGmGroupCall(){
+  if(!cloud.isGM) return;
+  if(mode !== "cloud"){ toast("\u{1F4F5} The phone needs the cloud table"); return; }
+  const picks = new Map();               // endKey -> end
+  let callerKey = null, priv = false;
+  const contacts = phoneContacts().slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||"")));
+  const rows = Object.values(cloud.byId || {}).filter(liveCharRow)
+    .sort((a,b)=>phonePartyEnd(a.id).name.localeCompare(phonePartyEnd(b.id).name));
+  const npcs = rows.filter(ownsRow), players = rows.filter(r => !ownsRow(r));
+  const body = el("div",{class:"phone"});
+  body.append(el("div",{class:"small muted",style:"margin-bottom:8px"},
+    "Tick everyone on the line — contacts, your NPCs, players, or any mix — then choose who places the call. "
+    + "The rest ring and pick up on their own screens; you answer for your own NPCs and contacts."));
+  const countNote = el("div",{class:"small muted",style:"margin:4px 0 10px"});
+  const callerWrap = el("div",{style:"margin-top:12px"});
+  const kindBar = el("div",{class:"call-kind-bar",style:"margin-top:12px"});
+  const bPub  = el("button",{type:"button",onclick:()=>{ priv = false; paint(); }}, "\u{1F310} Public call");
+  const bPriv = el("button",{type:"button",onclick:()=>{ priv = true;  paint(); }}, "\u{1F512} Private call");
+  const blurb = el("div",{class:"small muted"});
+  kindBar.append(el("div",{class:"phone-scope"}, bPub, bPriv), blurb);
+  const rowFor = (end, name, img, focus, sub, tag) => {
+    const key = endKey(end);
+    const cb = el("input",{type:"checkbox", onchange:()=>{
+      if(cb.checked) picks.set(key, end); else { picks.delete(key); if(callerKey === key) callerKey = null; }
+      paint(); }});
+    const r = el("label",{class:"phone-row pick-row"});
+    r.append(el("span",{class:"pick-cb"}, cb), contactAvatar(img, name, "phone-av", focus),
+      el("div",{class:"phone-mid"}, el("div",{class:"phone-name"}, name, tag ? el("span",{class:"phone-tag"}, tag) : ""),
+        sub ? el("div",{class:"small muted"}, sub) : ""));
+    return r;
+  };
+  if(contacts.length){
+    body.append(el("div",{class:"phone-section"},"\u{1F4F1} Contacts"));
+    contacts.forEach(c => body.append(rowFor(phoneContactEnd(c), c.name || "Unknown", c.img, c.imgFocus, `\u{1F4E1} ${contactFreq(c)}`, c.hidden ? "\u{1F648}" : "")));
+  }
+  if(npcs.length){
+    body.append(el("div",{class:"phone-section"},"\u{1F3AD} Your NPCs"));
+    npcs.forEach(r => { const l = phoneEndLook(phonePartyEnd(r.id)); body.append(rowFor(phonePartyEnd(r.id), l.name, l.img, l.focus, `\u{1F4E1} ${contactFreq({ id:r.id })}`)); });
+  }
+  if(players.length){
+    body.append(el("div",{class:"phone-section"},"\u{1F465} Players"));
+    players.forEach(r => { const l = phoneEndLook(phonePartyEnd(r.id)); body.append(rowFor(phonePartyEnd(r.id), l.name, l.img, l.focus, r.owner_name ? `Played by ${r.owner_name}` : "")); });
+  }
+  if(!contacts.length && !rows.length) body.append(el("div",{class:"small muted"},"Nobody to call yet."));
+  const paint = () => {
+    const ends = [...picks.values()];
+    countNote.textContent = ends.length ? `${ends.length} on the call` : "Nobody picked yet";
+    if(!ends.some(e => endKey(e) === callerKey)) callerKey = ends.length ? endKey(ends[0]) : null;
+    callerWrap.innerHTML = "";
+    if(ends.length >= 2){
+      const sel = el("select",{class:"codec-as", onchange:()=>{ callerKey = sel.value; paint(); }});
+      ends.forEach(e => sel.append(el("option",{value:endKey(e)}, phoneEndLook(e).name)));
+      sel.value = callerKey;
+      callerWrap.append(el("label",{class:"field"}, el("span",{},"Who places the call"), sel));
+    }
+    bPub.classList.toggle("on", !priv); bPriv.classList.toggle("on", priv);
+    const others = ends.filter(e => endKey(e) !== callerKey).map(e => phoneEndLook(e).name);
+    blurb.textContent = callKindBlurb(priv, others.length ? others.join(", ") + " and the GM" : "the GM");
+  };
+  const go = () => {
+    const ends = [...picks.values()];
+    if(ends.length < 2){ toast("Pick at least two people"); return; }
+    const caller = ends.find(e => endKey(e) === callerKey) || ends[0];
+    const callees = ends.filter(e => endKey(e) !== endKey(caller));
+    if(placeCall(caller, callees, priv)) closeModal();
+  };
+  paint();
+  modal({ title:"\u{1F465} Group call", bodyNode: el("div",{}, countNote, body, callerWrap, kindBar),
+    footNodes:[ el("button",{class:"btn-secondary",onclick:openPhone},"‹ Back"),
+                el("button",{class:"btn-primary",onclick:go},"\u{1F4DE} Call") ] });
 }
 /* GM: a contact rings the players you tick — each one's Codec opens with the contact on the line */
 function ringPlayerFrom(cid){
@@ -53535,8 +53727,9 @@ function buildCodec(call){
   const answer = el("button",{class:"codec-btn go", onclick:()=>answerCall(id)}, "\u{1F4DE} ANSWER");
   const decline= el("button",{class:"codec-btn stop", onclick:()=>declineCall(id)}, "DECLINE");
   const hang   = el("button",{class:"codec-btn stop", onclick:()=>leaveCall(id)}, "HANG UP");
+  const kill   = el("button",{class:"codec-btn stop", title:"GM: shut the whole call down for everyone", onclick:()=>endCall(id)}, "\u{1F50C} SHUT DOWN");
   const wait   = el("span",{class:"codec-wait"});
-  const ctrl = el("div",{class:"codec-ctrl"}, wait, asSel, input, send, answer, decline, hang);
+  const ctrl = el("div",{class:"codec-ctrl"}, wait, asSel, input, send, answer, decline, hang, kill);
   const toggleMin = () => { phoneMinimised[id] = !phoneMinimised[id]; const c = phoneCallById(id); if(c) box._update(c); };
   const minBtn = el("button",{class:"codec-min", title:"Tuck the Codec away (on this screen only)", onclick:toggleMin}, "\u2581");
   const pill = el("button",{class:"codec-pill", title:"Open the Codec again", onclick:toggleMin});
@@ -53609,12 +53802,12 @@ function buildCodec(call){
     if(!lines.length) subs.append(el("div",{class:"codec-line muted"}, ringing ? "\u2026" : "\u2014 the line is open \u2014"));
     lines.forEach(ln => subs.append(el("div",{class:"codec-line " + (myKeys[ln.ek] ? "r" : "l")},
       el("b",{}, `${ln.who || "?"}: `), ln.text)));
-    const talk = callCanTalk(c), canHang = callCanHangUp(c), iAmBoss = cloud.isGM || callIAmCaller(c);
+    const talk = callCanTalk(c), canHang = callCanHangUp(c);
     show(answer, canAns); show(decline, canAns);
     show(asSel, talk && !canAns && anyAns && mineJoined.length > 1);
     show(input, talk && !canAns && anyAns); show(send, talk && !canAns && anyAns);
-    hang.textContent = iAmBoss ? "END CALL" : "HANG UP";
     show(hang, canHang && !canAns);
+    show(kill, !!cloud.isGM);
     wait.textContent = canAns ? "" : talk ? (anyAns ? "" : "Ringing\u2026") : ringing ? `${cl.name} is calling\u2026` : "Listening in";
     show(wait, !!wait.textContent);
     const min = !!phoneMinimised[c.id];
