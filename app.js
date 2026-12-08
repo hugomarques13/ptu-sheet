@@ -24312,6 +24312,15 @@ function meloettaSwitch(p){
   p.formStats[from] = outgoing;
   MELOETTA_NONHP.forEach(k => { p.stats[k] = p.stats[k] || {added:0}; p.stats[k].added = incoming[k]; });
   delete p.formStats[to];                  // the active spread lives in p.stats only
+  /* favourited moves are kept per Forme: stash this Forme's list, restore the other's.
+     First time into a Forme (nothing stashed) it inherits the current list as a starting point. */
+  p.formFav = (p.formFav && typeof p.formFav==="object") ? p.formFav : {};
+  ["fav","encFav"].forEach(key=>{
+    const bag = p.formFav[key] = (p.formFav[key] && typeof p.formFav[key]==="object") ? p.formFav[key] : {};
+    bag[from] = (p[key]||[]).slice();
+    if(Array.isArray(bag[to])) p[key] = bag[to].slice();
+    delete bag[to];                        // the active list lives in p[key] only
+  });
   p.species = to;
   const toStep = to===MELOETTA_STEP;
   /* compare without a trailing "[Errata]"-style tag: the species list offers "Drown Out [Errata]"
