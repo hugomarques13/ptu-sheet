@@ -191,8 +191,13 @@ textarea{resize:vertical; min-height:64px}
 .temphp-tag{display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:800;
   color:var(--temp); border:1px solid var(--temp); border-radius:999px; padding:1px 7px;
   background:color-mix(in srgb, var(--temp) 12%, transparent); white-space:nowrap}
-.pc-del{position:absolute; top:8px; right:8px; opacity:0; background:none; border:none; color:var(--muted); font-size:15px}
+.pc-del{position:absolute; top:8px; right:30px; opacity:0; background:none; border:none; color:var(--muted); font-size:15px}
 .pcard:hover .pc-del{opacity:1}
+/* Favorite heart — a personal preference marker, independent of the Team star */
+.pc-fav{position:absolute; top:8px; right:8px; background:none; border:none; font-size:15px; line-height:1;
+  color:var(--muted); cursor:pointer; opacity:.55}
+.pc-fav.on{opacity:1}
+.pcard:hover .pc-fav{opacity:1}
 .addcard{display:flex; align-items:center; justify-content:center; min-height:96px; border:2px dashed var(--line); border-radius:var(--radius); color:var(--muted); font-weight:700; cursor:pointer; background:var(--panel)}
 .addcard:hover{border-color:var(--accent); color:var(--accent)}
 .section-head{display:flex; align-items:center; gap:10px; justify-content:space-between; font-size:13px; font-weight:800;
@@ -811,6 +816,8 @@ body.map-mode .map-select-bar{margin:0; border-radius:0; border-left:0; border-r
 .buff-name{font-weight:700}
 /* toolbar group separator + active primary button */
 .map-sep{width:1px; align-self:stretch; background:var(--line); margin:0 2px}
+@keyframes travelReadyPulse{0%,100%{box-shadow:0 0 0 0 rgba(106,166,255,.55)}50%{box-shadow:0 0 0 5px rgba(106,166,255,0)}}
+.travel-ready{animation:travelReadyPulse 1s ease-in-out infinite}
 .map-toolbar .btn-primary.on{background:var(--good); border-color:var(--good)}
 /* weather panel under the map toolbar — collapsed by default so it never eats board space */
 .map-weather{margin:0 0 8px; border:1px solid var(--accent)}
@@ -1199,6 +1206,7 @@ body.map-mode .view{animation:none}
   font:inherit; font-weight:900; padding:2px 6px}
 @media (max-width:520px){
   .codec{top:56px; left:8px; right:8px}
+  .codec-stack{top:56px}
   .codec-screen{gap:8px}
   .codec-name{font-size:10px; letter-spacing:.06em}
   .codec-ptt{display:none}
@@ -1224,10 +1232,24 @@ body.map-mode .view{animation:none}
 .dex-ab-tip-name{font-weight:800; margin-bottom:4px}
 /* ⏳ Time Stop (toggleTimeStop): white difference-blend = inverted art + grid, under the tokens like Night */
 .map-timestop{position:absolute; left:0; top:0; pointer-events:none; background:#fff; mix-blend-mode:difference}
-/* the Codec drags by its frame (codecDraggable) */
+/* the Codec stack drags by any frame (codecStackDraggable) */
 .codec-frame{touch-action:none}
 .codec-screen,.codec-subs{cursor:move}
-.codec.dragging .codec-frame{box-shadow:0 0 0 1px #000, 0 0 34px rgba(80,255,140,.35), 0 20px 50px rgba(0,0,0,.7); user-select:none}
+.codec-stack.dragging .codec-frame{box-shadow:0 0 0 1px #000, 0 0 34px rgba(80,255,140,.35), 0 20px 50px rgba(0,0,0,.7); user-select:none}
+/* MULTIPLE / GROUP CALLS — every live call stacks vertically, each its own Codec (renderCallOverlay) */
+.codec-stack{position:fixed; z-index:90; left:0; right:0; top:64px; display:flex; flex-direction:column;
+  align-items:center; gap:12px; pointer-events:none}
+.codec-stack .codec{position:relative; left:auto; right:auto; top:auto; margin:0; width:100%}
+.codec-pic-wrap{display:flex; justify-content:center}
+/* right side holds every other participant: one big portrait, or a wrapped row of minis for a group */
+.codec-others{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0}
+.codec-others.group{flex-direction:row; flex-wrap:wrap; justify-content:center; gap:10px; align-self:center}
+.codec-other{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0}
+.codec-pic.mini{width:clamp(48px, 11vw, 78px)}
+.codec-ostate{display:block; font-weight:700; letter-spacing:.04em; opacity:.6; text-transform:none; font-size:9px; margin-top:2px}
+.codec-as{background:#01160a; color:var(--cg); border:1px solid var(--cg-dim); border-radius:4px; padding:5px 6px;
+  font:inherit; font-size:12px; max-width:40%}
+.codec .pick-row{cursor:pointer}
 /* 🐎 the dismount check under a 💥 Apply line (dismountCheckNode) */
 .mount-check{margin-top:6px; padding:6px 8px; border:1px solid var(--accent); border-radius:8px;
   background:color-mix(in srgb, var(--accent) 10%, var(--panel)); font-size:12px}

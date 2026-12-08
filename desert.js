@@ -98,12 +98,22 @@ function desertScaleFight(f, st){
   const lvOf  = (m, s) => desertClamp(A + (m.off || 0) + s, 1, 100);
   const tlvOf = (t, s) => desertClamp(TA + (t.off || 0) + Math.round(s / 2), 1, 50);
   const mons = () => [...lead, ...extra, ...trainers.flatMap(t => t.mons)];
+  // RAW Levels — this is what BUILDS the fight (adds helper bodies, shifts every Level together). Boss bars
+  // and Mega stones don't change the roster, so steering stays blind to them on purpose.
   const base = s => mons().reduce((n, m) => n + lvOf(m, s) * Math.max(1, m.swarm || 1), 0)
                   + trainers.reduce((n, t) => n + tlvOf(t, s) * 2, 0);
+  // EFFECTIVE Levels — what the fight actually WEIGHS, and the number the ⚖ rating reports. A Boss's HP bars
+  // each add a full body's worth (Lv × bars — the same price the app's own XP math pays, app.js encMonXPValue),
+  // and a Mega Evolution is worth about half again its Level. This is why a 3-bar, 2-Mega gym reads far above
+  // its raw Levels instead of the old ×1.6 that pretended bars and Megas were free.
+  const MEGA_MULT = 1.5;
+  const wt  = m => Math.max(1, m.boss || 1) * Math.max(1, m.swarm || 1) * (m.mega ? MEGA_MULT : 1);
+  const eff = s => mons().reduce((n, m) => n + lvOf(m, s) * wt(m), 0)
+                 + trainers.reduce((n, t) => n + tlvOf(t, s) * 2 * Math.max(1, t.boss || 1), 0);
   const top = hi * everyday;
   if(f.kind === "rogue" && f.solo){
-    const tot = base(0);
-    return { A, TA, P, everyday, shift:0, total:tot, ratio: tot / everyday, solo:true,
+    const tot = eff(0);
+    return { A, TA, P, everyday, shift:0, total:tot, rawTotal: base(0), ratio: tot / everyday, solo:true,
              lead: lead.map(m => Object.assign(m, { lv:lvOf(m, 0) })), extra:[], trainers:[] };
   }
   /* 1 · bodies. Helpers from the pool in order — a Swarm only once, anyone else may come again (a third
@@ -155,8 +165,8 @@ function desertScaleFight(f, st){
   let shift = 0, best = Infinity;
   const sMax = f.kind === "rogue" ? 0 : 8;          // a Rogue Mega keeps its own Level; its helpers are just spice
   for(let s = -sMax; s <= sMax; s++){ const d = Math.abs(base(s) - want); if(d < best){ best = d; shift = s; } }
-  const total = base(shift);
-  return { A, TA, P, everyday, shift, total, ratio: total / everyday,
+  const total = eff(shift);
+  return { A, TA, P, everyday, shift, total, rawTotal: base(shift), ratio: total / everyday,
            lead: lead.map(m => Object.assign(m, { lv:lvOf(m, shift) })),
            extra: extra.map(m => Object.assign(m, { lv:lvOf(m, shift) })),
            trainers: trainers.map(t => Object.assign(t, { level:tlvOf(t, shift),
@@ -192,8 +202,12 @@ function desertBuildFight(f, st){
   [...sc.lead, ...sc.extra].forEach(m => enc.mons.push(gauntletMon(desertMonSpec(m))));
   sc.trainers.forEach(t => {
     const tr = gauntletTrainer({ name:t.name, level:t.level, gender:t.gender,
+      classes:t.classes, chosenType:t.chosenType, stats:t.stats, edges:t.edges, features:t.features, weapons:t.weapons,
+      skills:t.skills, moves:t.moves,   // skills = Intro/Occult dice; moves = Moves the Trainer's Features teach (→ encMoves, e.g. Hidden Power)
       avatar: CITIZEN_SPRITES + t.sprite + ".png", avatarFocus:{ x:50, y:10, z:170 } });
     if(t.out) tr.stageOut = t.out;
+    if(t.boss){ tr.boss = { on:true, actions:t.boss|0, curBar:t.boss|0, baseInit:10, halfInjuryGiven:false, defaultCS:null };
+      normBoss(tr); tr.currentHP = trainerDerived(tr).hp; }   // Boss Template on the Trainer: t.boss HP bars = t.boss turns/round (Running the Game p.487)
     enc.trainers.push({ id:uid(), trainer:tr, pokemon:t.mons.map(m => gauntletMon(desertMonSpec(m))) });
   });
   normEncounter(enc);
@@ -203,9 +217,9 @@ function desertBuildFight(f, st){
     f.note || "",
     "",
     `⚖ Built ${new Date().toLocaleDateString()} for the party as it is now: Pokémon Lv ${sc.A} (Trainers Lv ${sc.TA}), ${sc.P} player${sc.P === 1 ? "" : "s"}.`,
-    sc.solo ? `   A solo Rogue Mega: Lv ${sc.lead[0].lv} (party + ${sc.lead[0].lv - sc.A}) with ${sc.lead[0].boss} Boss bars (players + 2). ⚖ prices it at ×${Math.round(sc.ratio * 100) / 100} because bars and the Mega cost nothing there — it fights far above that. Once caught, hand it over weakened with 🎣.`
-            : `   ${sc.total} Levels against an everyday ${sc.everyday} = ×${Math.round(sc.ratio * 100) / 100} (${band.label}); aimed at ×${f.target[0]}–${f.target[1]}.`,
-    `   Boss HP bars and Mega Evolution cost nothing on that scale — run the ⚗ Sim (⚖ Difficulty) before the session.`,
+    sc.solo ? `   A solo Rogue Mega: Lv ${sc.lead[0].lv} (party + ${sc.lead[0].lv - sc.A}) with ${sc.lead[0].boss} Boss bars (players + 2). ⚖ prices it at ×${Math.round(sc.ratio * 100) / 100} (its ${sc.lead[0].boss} HP bars counted — that is the whole fight). Once caught, hand it over weakened with 🎣.`
+            : `   ${sc.total} effective Levels (raw ${sc.rawTotal}, then Boss bars ×bars and Megas ×${1.5} priced in) against an everyday ${sc.everyday} = ×${Math.round(sc.ratio * 100) / 100} (${band.label}); aimed at ×${f.target[0]}–${f.target[1]}.`,
+    `   Boss HP bars and Mega Evolution are now counted in that ⚖ figure — still, run the ⚗ Sim (⚖ Difficulty) before the session for the real thing.`,
     ...(!sc.solo && sc.ratio < f.target[0] - 0.05 ? [`   ⚠ SHORT of its band even with every helper and +8 Levels: add bodies by hand, or more helpers in desert_fights.py.`] : []),
     "",
     "The lineup:",
@@ -241,6 +255,8 @@ function regionFightControls(pin, map){
     `Scaled to the party now (Pokémon Lv ${sc.A}, Trainers Lv ${sc.TA}, ${sc.P} players): `,
     el("b",{style:`color:${band.color}`}, `×${Math.round(sc.ratio * 100) / 100} ${band.label}`),
     ` · aimed at ×${f.target[0]}–${f.target[1]}`,
+    (sc.rawTotal && sc.total > sc.rawTotal + 0.5) ? el("span",{class:"muted"}, ` · raw ×${Math.round(sc.rawTotal / sc.everyday * 100) / 100}, Boss bars & Megas priced in`) : "",
+    st.buffCut ? el("span",{class:"muted"}, ` · −${st.buffCut} outside-buff Lv excluded`) : "",
     sc.ratio < f.target[0] - 0.05 ? el("span",{style:"color:var(--bad)"}," — short of its band (all helpers in, +8 Levels)") : ""));
   box.append(el("pre",{class:"small",style:"white-space:pre-wrap;margin:6px 0 0;font-family:inherit"}, desertFightLines(f, sc).join("\n")));
   const row = el("div",{class:"inline",style:"gap:8px;margin-top:8px;flex-wrap:wrap"});

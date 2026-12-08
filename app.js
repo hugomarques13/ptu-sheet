@@ -841,24 +841,34 @@ function flinchInitPenalty(o){ return 5 * Math.max(0, (o && o.flinchInit) || 0);
    `o.flinchVuln` marks that THIS Vulnerable came from the Flinch - a creature that was already
    Vulnerable for its own reasons (Blinded, Tripped, a Boulder) keeps it when the Flinch lifts.
    Called from both status writers (toggleStatus and inflictStatus) right beside latchFlinchInit. */
-function syncFlinchVulnerable(o, opts){
+/* A creature is "always considered Vulnerable" while ANY of these are on it (Core): the Vulnerable
+   chip rides on alongside them and lifts when the LAST such source is gone. Flinch is one of them
+   (its −5 Initiative is latched separately, see flinchInit). A Vulnerable the GM set by hand (no
+   o.vulnAuto marker) is never removed here. This is the one place a status that "applies another
+   status" is kept in step — Tripped, Blinded, Frozen and Asleep all say "always Vulnerable" too. */
+const IMPLIES_VULNERABLE = ["flinch","tripped","blinded","frozen","sleep","knockedOut","dead"];
+function syncAutoVulnerable(o, opts){
   if(!o) return false;
   if(!Array.isArray(o.statuses)) o.statuses = [];
-  if(hasStatus(o, "flinch")){
-    if(hasStatus(o, "vulnerable")) return false;
+  const src = IMPLIES_VULNERABLE.some(k => o.statuses.includes(k));
+  const has = o.statuses.includes("vulnerable");
+  if(src){
+    if(has) return false;                       // already Vulnerable (auto or by hand) — leave it
     // Tangled Feet [Errata] says its holder can never be Vulnerable - the same guard every other
-    // writer goes through, so an immunity isn't walked around just because a Flinch carried it in.
+    // writer goes through, so an implied Vulnerable isn't walked around an immunity either.
     if(!o.unlocked && statusBlockFor(o, "vulnerable", opts)) return false;
     o.statuses.push("vulnerable");
-    o.flinchVuln = 1;
+    o.vulnAuto = 1;
     return true;
   }
-  if(!o.flinchVuln) return false;
-  delete o.flinchVuln;
-  if(!hasStatus(o, "vulnerable")) return false;
+  if(!(o.vulnAuto || o.flinchVuln)) return false;   // leave a hand-set Vulnerable alone; honour legacy flinchVuln
+  delete o.vulnAuto; delete o.flinchVuln;
+  if(!has) return false;
   o.statuses = o.statuses.filter(k => k !== "vulnerable");
   return true;
 }
+/* kept as an alias: older call sites still name the Flinch-specific helper */
+function syncFlinchVulnerable(o, opts){ return syncAutoVulnerable(o, opts); }
 /* another −5 for a SECOND Flinch in the same Scene (the errata stacks; the chip is one flag) */
 function addFlinchStack(o){ if(o) o.flinchInit = Math.max(0, (o.flinchInit||0)) + 1; }
 function clearFlinchInit(o){ if(o && o.flinchInit){ delete o.flinchInit; return true; } return false; }
@@ -878,9 +888,13 @@ function toggleStatus(p, key){ p.statuses = p.statuses||[];
   if(key==="vortex") onVortexToggled(p, p.statuses.includes(key));
   if(key==="curledUp") onCurledToggled(p, p.statuses.includes(key));
   latchFlinchInit(p);
-  if(key==="flinch" && syncFlinchVulnerable(p))
+  const vch = syncAutoVulnerable(p);
+  if(key==="flinch" && vch)
     toast(hasStatus(p,"flinch") ? `\u{1F62C} Flinched — ${ownerLabel(p)} is also Vulnerable for 1 full round (the −5 Initiative stays all Scene).`
                                 : `\u{1F62C} Flinch lifted — ${ownerLabel(p)} is no longer Vulnerable (the −5 Initiative stays until the Scene ends).`);
+  else if(vch && key!=="flinch" && IMPLIES_VULNERABLE.includes(key))
+    toast(hasStatus(p,"vulnerable") ? `⚠ ${statusName(key)} — ${ownerLabel(p)} is now also considered Vulnerable (no Evasion against attacks).`
+                                    : `${ownerLabel(p)} is no longer automatically Vulnerable.`);
   save(); }
 /* ---- Outright Status immunities a Feature (or a stance) hands a Trainer -------------------------
    Four Elementalist Features simply say "you are immune to X" - not a bonus to the Save, not a
@@ -1061,7 +1075,7 @@ function inflictStatus(o, key, opts){
   if(key === "curledUp"){ const had = o.statuses.includes("slowed"); onCurledToggled(o, true);
     if(!had && !o.unlocked && o.statuses.includes("slowed") && statusBlockFor(o, "slowed", opts)) o.statuses = o.statuses.filter(x => x !== "slowed"); }
   latchFlinchInit(o);
-  if(key === "flinch") syncFlinchVulnerable(o, opts);   // "...and the user is Vulnerable for 1 full round"
+  syncAutoVulnerable(o, opts);   // a Flinch / Tripped / Blinded / Frozen / Asleep also makes the target Vulnerable (Core)
   try{ onStatusGained(o, key); }catch(e){}
   return { ok:true, why:"" };
 }
@@ -1142,9 +1156,20 @@ function clearSceneStatuses(o){
   o.statuses = o.statuses.filter(k => !SCENE_STATUS_KEYS.has(k));
   if(!o.statuses.includes("vortex")) delete o.vortexTurn;
   if(!o.statuses.includes("hushed")) delete o.hush;          // The Hush's DC goes with its chip
-  const fv = syncFlinchVulnerable(o);            // the Vulnerable the Flinch carried in goes with it
+  const fv = syncAutoVulnerable(o);            // the auto-Vulnerable follows its source (Flinch gone; Tripped etc. may remain)
   const fl = clearFlinchInit(o);                 // "for the rest of the Scene" ends with the Scene
   return o.statuses.length !== before || fl || fv;
+}
+/* Feature stances (FEATURE_MODES) are cleared at End of Scene / End of Day, handing their Bound AP
+   back. One exception: a stance flagged `persist` (Soul Investment) stays Bound until the Trainer
+   releases it by hand, so it is kept across the reset. */
+function clearSceneModes(o){
+  if(!o) return;
+  if(!o.modes || typeof o.modes !== "object" || Array.isArray(o.modes)){ o.modes = {}; return; }
+  const persist = new Set((typeof FEATURE_MODES !== "undefined" ? FEATURE_MODES : []).filter(d => d.persist).map(d => d.key));
+  const keep = {};
+  for(const k of Object.keys(o.modes)) if(persist.has(k)) keep[k] = o.modes[k];
+  o.modes = keep;
 }
 /* Afflictions that survive a blanket "cure everything". Death is the only one, and it has to be:
    every full-heal path in the app (Extended Rest, a Pokémon Center, First Aid Expertise, Bounty of
@@ -1156,7 +1181,7 @@ function clearAllStatuses(o){
   if(!o) return [];
   o.statuses = Array.isArray(o.statuses) ? o.statuses.filter(k => PERMANENT_STATUS_KEYS.has(k)) : [];
   delete o.vortexTurn;
-  delete o.flinchVuln;                            // nothing left for the Flinch's Vulnerable to ride on
+  delete o.flinchVuln; delete o.vulnAuto;         // nothing left for an auto-Vulnerable to ride on
   clearFlinchInit(o);                             // a full cure ends the Scene-long Initiative drop too
   if(o.statuses.includes("dead") && !o.statuses.includes("knockedOut")) o.statuses.push("knockedOut");
   return o.statuses;
@@ -6292,7 +6317,7 @@ function applyEndScene(c){
   delete c.trainer.tasteLog;                       // the Scene's trade-ins (Complex Aftertaste's triggers) go with it
   delete c.trainer.critMoment;                     // an Athlete's Trainings stop being tripled too
   delete c.trainer.hazardHit;                      // Stealth Rock's once-per-Encounter memory (found-06)
-  c.trainer.modes = {};                            // a Feature stance (Enchanting Transformation) lasts until the end of the Scene — and returns its Bound AP with it
+  clearSceneModes(c.trainer);                      // Feature stances return their Bound AP at End Scene — except a `persist` stance (Soul Investment), which stays Bound until Released
   c.trainer.manualBoundAP = 0;                      // any manual GM AP Drain/Bind releases at End Scene too
   delete c.trainer.bottled;                        // "At the end of a Scene, all items lose their Charge" (Bottled Lightning)
   channelerEndScene(c.trainer);                    // a Channeler's Imprints and Spirit Boosts hand their Bound AP back with the Scene; the Channels themselves aren't Scene-bound and stay
@@ -6354,7 +6379,7 @@ function applyEndDay(c, plan){
      legacy callers keep the full refresh. */
   const dayKeeps = !!plan && plan.endsDay === false && !plan.center;
   const refreshUses = o => resetUses(o, dayKeeps ? "scene" : "all");
-  t.usedAP = 0; t.tempHP = 0; t.buffs = []; refreshUses(t); resetManualCS(t); t.modes = {}; t.manualBoundAP = 0;
+  t.usedAP = 0; t.tempHP = 0; t.buffs = []; refreshUses(t); resetManualCS(t); clearSceneModes(t); t.manualBoundAP = 0;
   delete t.tasteLog;
   channelerEndScene(t, true);                      // a night's rest ends the Channeling too — nobody sleeps inside a 20 m leash
   delete t.fightOn;
@@ -7275,9 +7300,13 @@ function pokeDerived(p) {
   /* Boss Template (Running the Game p.488): Drowsy and Chilled leave the Boss with HALF its Evasion */
   const bossHalf = hasStatus(p, "drowsy") || hasStatus(p, "chilled");
   const eva0 = n => { n = Math.max(0, n); return bossHalf ? Math.floor(n / 2) : n; };
+  /* No Guard [Errata]: "all foes gain a +3 bonus on Attack Rolls against the user" — modelled as 3
+     less Evasion for the holder (floored at 0 by eva0), so it is easier to hit everywhere. Exact-name
+     match so the plain (non-errata) No Guard is not affected. */
+  const noGuardEva = (ownerAbilityNames(p)||[]).includes("no guard [errata]") ? 3 : 0;
   return {
     base, total, cs, eff, maxHP, fullMaxHP, injuries, budget, spent, remaining: budget - spent, edgePts,
-    physEva: eva0(cap6(eff.def)+cs.eva+wEva+inspiredEva+bEva+hEva.all), specEva: eva0(cap6(eff.spdef)+cs.eva+wEva+inspiredEva+bEva+hEva.all), spdEva: eva0(cap6(eff.spd)+cs.eva+wEva+inspiredEva+bugSkyEva+bEva+hEva.all+hEva.spd),   // evasion uses CS-adjusted stats (+ buffs, + gear)
+    physEva: eva0(cap6(eff.def)+cs.eva+wEva+inspiredEva+bEva+hEva.all-noGuardEva), specEva: eva0(cap6(eff.spdef)+cs.eva+wEva+inspiredEva+bEva+hEva.all-noGuardEva), spdEva: eva0(cap6(eff.spd)+cs.eva+wEva+inspiredEva+bugSkyEva+bEva+hEva.all+hEva.spd-noGuardEva),   // evasion uses CS-adjusted stats (+ buffs, + gear); No Guard [Errata] shaves 3
     weatherEva: wEva, heldEva: hEva,
   };
 }
@@ -19154,7 +19183,9 @@ function renderPokemon(){
   // counts toward the 6-slot team. Only the GM and Lázaro may see it at all.
   const moms = c.pokemon.filter(p=>isMomSpecies(p.species));
   const team = c.pokemon.filter(p=>p.onTeam && !isMomSpecies(p.species));
-  const box  = c.pokemon.filter(p=>!p.onTeam && !isMomSpecies(p.species));
+  // Box: favorited Pokémon float to the top (preference only — favoriting never changes the team)
+  const box  = c.pokemon.filter(p=>!p.onTeam && !isMomSpecies(p.species))
+                        .sort((a,b)=>(b.favorite?1:0)-(a.favorite?1:0));
   // Team section (up to 6, shown at the top)
   root.append(el("div",{class:"section-head"}, `Team (${team.length}/6)`,
     el("span",{class:"muted small"}, "tap ☆ to move a Pokémon in/out")));
@@ -19172,7 +19203,8 @@ function renderPokemon(){
   }
   // Box section (the rest)
   if(box.length){
-    root.append(el("div",{class:"section-head",style:"margin-top:16px"}, `Box (${box.length})`));
+    root.append(el("div",{class:"section-head",style:"margin-top:16px"}, `Box (${box.length})`,
+      el("span",{class:"muted small"}, "tap ❤ to favorite · ☆ to add to team")));
     const boxGrid = el("div",{class:"party"});
     box.forEach(p => boxGrid.append(monCard(p)));
     root.append(boxGrid);
@@ -19184,6 +19216,10 @@ function setTeam(p, on){
   if(on && c.pokemon.filter(x=>x.onTeam).length>=cap){ toast(`Team is full (${cap}). Remove one first.`); return; }
   p.onTeam = on; save(); renderPokemon();
 }
+/* Favorite is a cosmetic, per-Pokémon preference stored on the sheet. It is completely
+   independent of onTeam (the party) — favoriting floats a Pokémon to the top of the Box
+   but never adds or removes it from the team. */
+function toggleFav(p){ p.favorite = !p.favorite; save(); renderPokemon(); }
 /* reorder a Pokémon within the party (team). dir = -1 up / +1 down. Swaps its slot
    with the neighbouring team member in the underlying pokemon array. */
 function moveTeamMon(p, dir){
@@ -19255,9 +19291,13 @@ function monCard(p, opts={}){
       onclick:e=>{e.stopPropagation(); moveTeamMon(p,1);}},"▼"));
     card.append(reorder);
   }
-  if(!isMomSpecies(p.species))
+  if(!isMomSpecies(p.species)){
     card.append(el("button",{class:"pc-star"+(p.onTeam?" on":""), title:p.onTeam?"On team — tap to send to box":"In box — tap to add to team",
       onclick:e=>{e.stopPropagation(); setTeam(p, !p.onTeam);}}, p.onTeam?"★":"☆"));
+    // Favorite is a personal preference only: it never moves a Pokémon in or out of the party.
+    card.append(el("button",{class:"pc-fav"+(p.favorite?" on":""), title:p.favorite?"Favorited — tap to unfavorite":"Tap to favorite (preference only)",
+      onclick:e=>{e.stopPropagation(); toggleFav(p);}}, p.favorite?"❤️":"🤍"));
+  }
   /* Deleting a Pokemon is irreversible and takes its levels, Moves, Tutor Points and history with
      it - one mis-tap on a phone and a party member is simply gone. In a shared campaign that is the
      GM's call: a player who is done with a Pokemon puts it in the 🖥 PC, where it can always be
@@ -22771,7 +22811,9 @@ function auraPowerChord(p, rerender, persist){
   const total = dice + (sk.mod||0) + spatk;
   logRoll({ kind:"skill", label:"Power Chord", who:rollerName(p), headline:`🎸 ${total} Special (Normal)`,
     lines:[`Focus ${sk.dice}d6 [${rolls.join(", ")}]${sk.mod?` ${sk.mod>0?"+":""}${sk.mod}`:""} + ${spatk} Sp.Atk = ${total}`,
-           "Special Normal-Type damage to every foe in the Song's area (not a Move: no Accuracy, no STAB)"] });
+           "Special Normal-Type damage to every foe in the Song's area (not a Move: no Accuracy, no STAB)"],
+    atk:{ dmg:total, type:"Normal", physical:false,
+          ctx:{ by:rollerName(p), aid:p.id||null, move:"Power Chord", friendly:false, range:"" } } });
   (persist||save)(); (rerender||(()=>{}))();
   modal({ title:"🎸 Power Chord", bodyHTML:`<div style="font-size:30px;font-weight:800">${total}</div>
     <div class="small muted">Focus ${sk.dice}d6 [${rolls.join(", ")}]${sk.mod?` ${sk.mod>0?"+":""}${sk.mod}`:""} + ${spatk} Sp.Atk.
@@ -28459,13 +28501,27 @@ function moveCSNode(actor, m, acc, redraw, persist, rideHit){
   const mine = live.filter(e => e.who === "user"), theirs = live.filter(e => e.who === "target");
   if(mine.length){
     card.append(el("div", { class:"small", style:"margin-top:4px" }, mine.map(csFxLine).join(" \u00b7 ")));
-    card.append(el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px",
-      onclick:() => {
-        const r = applyCSFx(actor, mine);
-        (persist || save)(); redraw && redraw();
-        toast(`\u{1F53A} ${ownerLabel(actor)}: ${r.moved.join(", ") || "nothing moved"}`
-          + (r.held.length ? ` \u2014 held: ${r.held.join(", ")}` : ""));
-      } }, `\u2B06 Apply to ${ownerLabel(actor)}`));
+    if(foeFxDeferred()){
+      /* a player's own buff (Swords Dance & co.) still goes past the GM: declare it to the \u{1F3B2}
+         Rolls feed, where the GM confirms it and applies it to the user who rolled it. */
+      card.append(el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px",
+        title:"the GM confirms this and applies it to you from the \u{1F3B2} Rolls feed",
+        onclick:(ev) => {
+          foeFxDeclare({ fx:"csfx", caster:actor, icon:"\u2B06", name:`${m.name || "Combat Stages"} (on the user)`,
+            P:{ fx:mine, self:true, aid:actor.id || null }, single:true,
+            headline:`${ownerLabel(actor)} \u2014 ${mine.map(csFxLine).join(" \u00b7 ")}` });
+          ev.currentTarget.disabled = true; ev.currentTarget.textContent = "\u{1F4E8} Sent to the GM";
+          toast(`\u2B06 ${m.name || "Combat Stages"} sent to the GM \u2014 they confirm it on you`);
+        } }, "\u{1F4E8} Send to the GM to apply on me\u2026"));
+    } else {
+      card.append(el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px",
+        onclick:() => {
+          const r = applyCSFx(actor, mine);
+          (persist || save)(); redraw && redraw();
+          toast(`\u{1F53A} ${ownerLabel(actor)}: ${r.moved.join(", ") || "nothing moved"}`
+            + (r.held.length ? ` \u2014 held: ${r.held.join(", ")}` : ""));
+        } }, `\u2B06 Apply to ${ownerLabel(actor)}`));
+    }
   }
   if(theirs.length){
     card.append(el("div", { class:"small", style:"margin-top:6px" }, theirs.map(csFxLine).join(" \u00b7 ")));
@@ -29025,6 +29081,12 @@ function abilityAccMods(p, m, isPhys){
     out.acc -= 2; out.why.push("Hustle −2 (Physical)"); }
   if(hasAbility(p,"Hustle [Errata]")){
     out.acc -= 2; out.why.push("Hustle −2"); }
+  /* No Guard [Errata] (2-16 Errata): "+3 bonus to all Attack Rolls" for the holder. The other half —
+     "all foes gain +3 against the user" — is modelled as the holder having 3 less Evasion (pokeDerived).
+     Exact-name match (ownerAbilityNames keeps "[errata]" and reads encAbilities) so the plain No Guard
+     is NOT swept in and an encounter foe's No Guard counts. */
+  if((ownerAbilityNames(p)||[]).includes("no guard [errata]")){
+    out.acc += 3; out.why.push("No Guard +3"); }
   return out;
 }
 /* Combat-Stage bonuses a Pokémon's abilities grant based on its CURRENT Status Afflictions
@@ -30409,6 +30471,14 @@ function openMoveRoll(p, m, sp, opts={}){
   const vanCtx = hasVanguard ? analyticContext(p) : null;
   const vanguardOn = opts.vanguard!=null ? !!opts.vanguard
                    : !!(vanCtx && vanCtx.readable && vanCtx.notActed);
+  /* Sharpness (Scene - Free Action, triggered by a Slice Move): the triggering Move ignores the
+     target's non-Speed Evasion, ALL Damage Reduction and its positive Combat Stages; Blessings may
+     not be activated against it, and afterwards the user may Disengage up to 3 m as a Free Action.
+     A once-per-Scene opt-in tracked on useKey("ability","Sharpness") — the passive +2 DB on Slice
+     Moves is already in abilityDamageMods. */
+  const hasSharpness = (isPhys || isSpec) && ownerHasAbility(p, "Sharpness") && moveHasKeyword(m, "slice");
+  const sharpKey = useKey("ability", "Sharpness");
+  const sharpOn = hasSharpness && !!opts.sharpness;
   const abilMods = abilityDamageMods(p, m, baseDB(), thresholds, {stab, abilStab:stab || (!noStab && abilityStabFor(p, mtype)),
                                                                   mtype, isPhys, isSpec, fieryCrash:fcMode, analytic:analyticOn, vanguard:vanguardOn});
   // Effect Ranges as this roll actually resolves them — Fiery Crash adds/widens Burn on a Dash Move
@@ -30611,6 +30681,31 @@ function openMoveRoll(p, m, sp, opts={}){
     lbl.append(cb, el("div",{},
       el("div",{class:"small",style:"font-weight:700"}, `⚡ Vanguard — is the target lower in initiative and yet to act?`),
       el("div",{class:"small muted"}, note)));
+    card.append(lbl); body.append(card);
+  }
+  /* --- Sharpness (Scene) active: opt in before rolling to make this Slice Move ignore non-Speed
+     Evasion, all DR and the target's positive Combat Stages. Spends its own Scene use; the +2 DB
+     passive applies either way. --- */
+  if(hasSharpness){
+    const sharpLeft = usesLeft(p, sharpKey, 1);
+    const card = el("div",{class:"card",style:`background:var(--panel);border:1px solid ${sharpOn?"var(--accent)":"var(--line)"};margin:0 0 12px`});
+    const lbl = el("label",{style:"display:flex;gap:8px;align-items:flex-start;cursor:pointer"});
+    const cb = el("input",{type:"checkbox"}); cb.checked = sharpOn;
+    const spent = !sharpOn && sharpLeft <= 0;
+    if(spent) cb.disabled = true;
+    cb.addEventListener("change",()=>{
+      if(cb.checked && usesLeft(p, sharpKey, 1) <= 0){ cb.checked = false; toast("No Sharpness use left this Scene"); return; }
+      p.uses = p.uses || {};
+      p.uses[sharpKey] = cb.checked ? Math.min(1, (p.uses[sharpKey]||0)+1) : Math.max(0, (p.uses[sharpKey]||0)-1);
+      (opts.persist||save)();
+      closeModal(); openMoveRoll(p, m, sp, Object.assign({}, opts, {sharpness: cb.checked}));
+    });
+    lbl.append(cb, el("div",{},
+      el("div",{class:"small",style:"font-weight:700"}, `⚔ Sharpness — spend a Scene use on this Slice Move?`),
+      el("div",{class:"small muted"}, sharpOn
+        ? "On — this Move ignores the target's non-Speed Evasion, ALL Damage Reduction and its positive Combat Stages (applied for you by the target picker). Blessings can't be activated against it, and you may Disengage up to 3 m as a Free Action afterward. Speed Evasion still applies — add it by hand if the target has it."
+        : spent ? "Already used this Scene — the +2 DB on Slice Moves still applies."
+                : `${sharpLeft}/1 left this Scene. Tick to ignore the target's non-Speed Evasion, all DR and its positive Combat Stages on this Move.`)));
     card.append(lbl); body.append(card);
   }
   /* --- "−ate" ability toggle (Aerilate / Pixilate / Galvanize / Refrigerate) --- it re-types this
@@ -31377,7 +31472,7 @@ function openMoveRoll(p, m, sp, opts={}){
     const multi   = nAcc > 1;
     const cantMiss = noMissNow();          // weather, or a ticked condition (Rage Fist under 50% HP)
     if(evaPick) targetEva = evaPick.eva();
-    const noGuardEva = (hasAbility(p, "No Guard") && (moveHasKeyword(m, "melee") || /^melee/i.test(String((m && m.range) || "")))) ? 0 : targetEva;   // No Guard: "the user ignores all forms of evasion when making Melee attack rolls"
+    const noGuardEva = ((hasAbility(p, "No Guard") && (moveHasKeyword(m, "melee") || /^melee/i.test(String((m && m.range) || "")))) || sharpOn) ? 0 : targetEva;   // No Guard: ignores all Evasion on Melee attacks; Sharpness: ignores the target's non-Speed Evasion (the picker's figure) — Speed Evasion still applies by hand
     const thresh  = (cantMiss || effAC==null) ? null : effAC + noGuardEva;
     const strikes = multi ? resolveStrikes(accs, accMod, thresh, effCritT) : null;
     const forced  = multi && redo?.forceHits!=null;
@@ -31578,7 +31673,7 @@ function openMoveRoll(p, m, sp, opts={}){
             return c; });
           multiP = { kind: pbomb ? "popbomb" : sp2.kind === "tripleKick" ? "triple" : "double",
             nats: accs.slice(), accMod, ac: effAC, critT: effCritT,
-            ignoreEva: hasAbility(p, "No Guard") && (moveHasKeyword(m, "melee") || /^melee/i.test(String((m && m.range) || ""))),   // No Guard: Melee ignores Evasion
+            ignoreEva: sharpOn || (hasAbility(p, "No Guard") && (moveHasKeyword(m, "melee") || /^melee/i.test(String((m && m.range) || "")))),   // No Guard: Melee ignores Evasion; Sharpness: ignores non-Speed Evasion
             flat: preMult - r.total - critExtra, mult: cx.mult, dice, crits, dbs };
         }
         dmgLine.append(el("div",{style:`font-size:26px;font-weight:800;color:${isCrit?"var(--bad)":"var(--accent)"}`},
@@ -31613,7 +31708,9 @@ function openMoveRoll(p, m, sp, opts={}){
         /* Chip Away / Darkest Lariat / Cut ignore some Damage Reduction (and, for the first two, the
            target's Defense/Sp.Def Combat Stage changes) — carried to the defender the same way
            Herald of Pride's pierce is on the Trainer side. */
-        const movePierce = moveDefPierce(m);
+        /* Sharpness's active supersedes the Move's own pierce (if any): ignore ALL DR and the
+           target's positive Combat Stages. */
+        const movePierce = sharpOn ? { dr: PIERCE_ALL_DR, defCS: "positive" } : moveDefPierce(m);
         const moveDefCS = movePierce ? movePierce.defCS : null;
         // Mold Breaker / Turboblaze [Errata] / Teravolt [Errata] - resolved against THIS Move's Type
         const mold = attackerMoldBreak(p, mtype);
@@ -31629,6 +31726,8 @@ function openMoveRoll(p, m, sp, opts={}){
           + (moveDefCS==="all" ? ` and any Armor or Combat-Stage changes to the target's ${isPhys?"Defense":"Sp.Def"}`
              : moveDefCS==="positive" ? ` and the target's positive Defense Combat Stages` : "")
           + `. Applied for you by the target picker below.`));
+        if(sharpOn) dmgLine.append(el("div",{class:"small muted",style:"margin-top:2px;color:var(--accent);font-weight:600"},
+          `⚔ Sharpness: also ignores the target's non-Speed Evasion (Speed Evasion still applies — add it by hand). Blessings may not be activated against this Move, and afterwards you may Disengage up to 3 m into any square adjacent to a target as a Free Action.`));
         /* Merciless: "Any attacks by the user against Poisoned targets are Critical Hits." Whether the target is Poisoned is
            per-target, so pre-roll what the crit WOULD add and let the picker apply it to each Poisoned target. */
         let mercCrit = 0;
@@ -32404,9 +32503,9 @@ function featureRiders(){
 const FEATURE_MODES = [
   /* Soul Investment (Arcanist, Game of Throhs p.54): Bind 2 AP, the Soul Bonded Weapon lends the two
      Arcane Weapon Moves picked on the Arcanist card (soulInvestedMoves). */
-  { key:"soul-investment", feat:"Soul Investment", icon:"\u{1F52E}",
+  { key:"soul-investment", feat:"Soul Investment", icon:"\u{1F52E}", persist:true,
     on:"Invest", off:"Release Investment", dur:"lasts until you release the Bind", bindAP:2,
-    blurb:"Your Soul Bonded Weapon adds the Novice and Expert Arcane Weapon Move picked on the \u{1F52E} Arcanist card to its attacks while this is Bound." },
+    blurb:"Your Soul Bonded Weapon adds the Novice and Expert Arcane Weapon Move picked on the \u{1F52E} Arcanist card to its attacks while this is Bound. It stays Bound until you Release it — it is NOT cleared at the end of a Scene or Day." },
   { key:"enchanting-transformation", feat:"Enchanting Transformation", icon:"✨",
     on:"Transform", off:"End Transformation", dur:"lasts until the end of the Scene", bindAP:2,
     typeDR:{ Dragon:5, Fighting:5, Dark:5, Bug:5 },
@@ -33964,7 +34063,9 @@ const FOE_FX = {
       return `is on ${now} stack${now === 1 ? "" : "s"} — +${now * 2} Accuracy, +${now} Crit Range for Bug attacks${extra}`;
     } },
   csfx: { apply:(x, P) => {
-      const r = applyCSFx(x.obj, Array.isArray(P.fx) ? P.fx : [], { foe:true });
+      /* a self effect (P.self: Swords Dance & co.) is the user's own Combat Stages — not a
+         foe-induced drop, so Defiant / Competitive and Clear Body don't fire against it. */
+      const r = applyCSFx(x.obj, Array.isArray(P.fx) ? P.fx : [], { foe: !P.self });
       return r.held.length ? `(held: ${r.held.join(", ")})` : "";
     } },
   /* a Move's Afflictions (moveStatusNode) — P.keys are STATUS_DEFS keys */
@@ -34449,10 +34550,13 @@ function openPowerChord(t, rerender, persist){
       el("div",{class:"small muted"},
         `${n}d6 [${rolls.join(", ")}] = ${dice}${mod?` + ${mod} skill`:""} + ${spatk} Sp.Atk`),
       el("div",{class:"small muted",style:"margin-top:4px"},
-        "Apply it to each foe in the area — the Map's damage tool subtracts their Damage Reduction and resistances for you."));
+        "🎯 Apply it to each foe in the area from the 🎲 Rolls feed — the Map's damage tool subtracts their Damage Reduction and resistances for you."));
     logRoll({ kind:"skill", label:"Power Chord", who:t.name||"",
       headline:`🎸 ${total} Special (Normal)`,
-      lines:[`${(opts.find(o=>o[0]===k)||[])[1]} ${n}d6 [${rolls.join(", ")}] = ${dice}${mod?` +${mod}`:""} + ${spatk} Sp.Atk = ${total}`] });
+      lines:[`${(opts.find(o=>o[0]===k)||[])[1]} ${n}d6 [${rolls.join(", ")}] = ${dice}${mod?` +${mod}`:""} + ${spatk} Sp.Atk = ${total}`,
+             "Special Normal-Type damage to every foe in the Song's area (not a Move: no Accuracy, no STAB)"],
+      atk:{ dmg:total, type:"Normal", physical:false,
+            ctx:{ by:t.name||"", aid:t.id||null, move:"Power Chord", friendly:false, range:"" } } });
     (persist||save)(); (rerender||renderBattle)();
   };
   modal({title:"🎸 Power Chord", bodyNode:body, footNodes:[
@@ -42701,9 +42805,15 @@ function areaRareSet(area){
    P = how many players. Used by party-relative wild tables (`rel`) and the region fights (desert.js). */
 function partyStats(){
   const chars = (()=>{ try{ return diffPartyChars(); }catch(err){ return []; } })();
-  const lv = chars.flatMap(c=>diffTopLevels(c.data, 2)).filter(n=>n>0);
-  const tl = chars.map(c=>(c.data && c.data.trainer && c.data.trainer.level)||0).filter(n=>n>0);
-  return { A: lv.length ? Math.round(diffAvg(lv)) : 0, TA: tl.length ? Math.round(diffAvg(tl)) : 0, P: chars.length };
+  /* Levels that come from an OUTSIDE BUFF the party could lose — an Arcana card, a borrowed Gift — are
+     recorded on the Trainer as `scaleBuffLevels` and are NOT counted for auto-scaling: the fight should be
+     tuned to what the party actually owns, so a temporary card doesn't pull a harder encounter.
+     The offset is subtracted from BOTH that character's top Pokémon levels (→ A) and their Trainer level (→ TA). */
+  const buff = c => Math.max(0, ((c.data && c.data.trainer && c.data.trainer.scaleBuffLevels)|0));
+  const buffCut = chars.reduce((s,c)=>s+buff(c),0);
+  const lv = chars.flatMap(c=>{ const b=buff(c); return diffTopLevels(c.data, 2).map(n=>Math.max(1, n-b)); }).filter(n=>n>0);
+  const tl = chars.map(c=>{ const raw=(c.data && c.data.trainer && c.data.trainer.level)||0; return raw>0 ? Math.max(1, raw-buff(c)) : 0; }).filter(n=>n>0);
+  return { A: lv.length ? Math.round(diffAvg(lv)) : 0, TA: tl.length ? Math.round(diffAvg(tl)) : 0, P: chars.length, buffCut };
 }
 /* A table's Level range. Fixed (`levels`) or, with `rel`, relative to the party's Level right now — a region
    the party crosses getting stronger as it goes (the Desert) never has to be re-tuned by hand. */
@@ -43299,6 +43409,49 @@ mons:[
                 + "3 Super Potions and a Revive — for Medea's Pokemon, never the challengers'.",
             mons:[ { s:"Hatterene", lv:53, nick:"Nodriza", abil:["Cruelty", "Healer", "Magic Bounce"], nature:"Modest", moves:["Psychic", "Dazzling Gleam", "Calm Mind", "Heal Pulse", "Psycho Cut", "Life Dew"], stats:{hp:1, def:14, spatk:26, spdef:18, spd:4}, role:"healer" },
                    { s:"Gothitelle", lv:53, nick:"Coro", abil:["Competitive", "Cute Tears", "Shadow Tag"], nature:"Modest", moves:["Future Sight", "Psychic", "Heal Block", "Telekinesis", "Psyshock", "Fake Tears"], stats:{hp:12, def:10, spatk:22, spdef:14, spd:5} } ] } ] },
+    ] },
+  { id:"flyinggym", name:"Flying Gym \u{2014} the Gale", icon:"\u{1F32A}", color:"#6d82a8", region:"desert",
+    party:37, players:3, perPlayer:2, arenaSize:24,
+    finalNote:"Base Experience Value prices Tornadus's three HP bars and its Auras at nothing. Read this last wave as the hardest thing on the mesa by a distance \u{2014} a three-bar legendary in a closed eye against a party that has had no full heal since the first gust.",
+    brief:
+      "\u{1F32A} THE DESERT FLYING GYM \u{2014} \"THE GALE\" \u{2014} run it like this\n\u{2022} Five waves on the closing eye of a storm. A new wave arrives at the top of every 3rd\n  round, OR the moment the wave on the board is down to half its bodies \u{2014} whichever comes first.\n\u{2022} Only the LAST wave (Tornadus) has to be beaten. When a wave arrives, anything still up from two\n  waves ago is carried off on the wind \u{2014} the gym recalls it. Nobody mops up a 9 HP Pelipper.\n\u{2022} \u{1F300} THE EYE: the ring is the calm eye of the storm, and it closes one step per wave \u{2014}\n  24\u{2192}20\u{2192}16\u{2192}12\u{2192}8 across. Outside the eye is roaring wind; out of bounds = swept off the\n  mesa. Tap \u{1F300} Close in before each wave lands, so the board is already smaller when it does.\n\u{2022} \u{1F32C} THE WEATHER changes as you climb, and each front powers the wave that rides in on it \u{2014}\n  but every one has an answer, so a prepared party flips it (set the Map's Weather to match each):\n    \u{B7} Waves 1-2 \u{2014} TAILWIND: the flock fights on its own wind and strikes first. Set your OWN\n      Tailwind or Trick Room, or lean on priority Moves, and that first-strike edge is gone.\n    \u{B7} Waves 3-4 \u{2014} SANDSTORM: a real desert storm chips every body each round EXCEPT Rock, Ground,\n      Steel and Overcoat \u{2014} so it wears the PARTY down while Celesteela and Mandibuzz do not feel it.\n      Your own weather-setter clears it, and Rock/Ground/Steel bodies of yours walk through it too.\n    \u{B7} Wave 5 \u{2014} RAIN: Tornadus brings its own storm, and in it HURRICANE and THUNDER cannot miss.\n      Force the sky to clear with a weather-setter of your own and the legend loses its auto-hit.\n\u{2022} Blackout is not a wipe: the wind carries them off the mesa, the badge attempt fails, and they\n  can come back after an Extended Rest. Surfacing on purpose is always on the table.",
+    waves:[
+      { name:"Wave 1 \u{B7} The Flock", ring:0, sig:1.5,
+        note:"The flock, and the round that teaches the room. Nothing here should kill anyone \u{2014} it is here so the\nparty finds out what the eye does and what the TAILWIND does while it is still cheap to find out.\nThe whole wave rides in on the gym's tailwind and strikes first; Kilowattrel and Hawlucha are the\nfastest things on the board. This is the gym that teaches you cannot out-speed the sky \u{2014} unless you\nset your own Tailwind or Trick Room. Kilowattrel and Xatu open at range from behind the bulkier\nbirds, so standing still in the open is the mistake this wave is built to punish.",
+        mons:[
+               { s:"Pelipper", lv:31, abil:["Keen Eye","Rain Dish"], nature:"Modest", moves:["Water Pulse","Wing Attack","Brine","Roost","Protect","Supersonic"], stats:{hp:6,atk:3,def:8,spatk:12,spdef:7,spd:5} },
+               { s:"Toucannon", lv:31, abil:["Keen Eye","Sheer Force"], nature:"Adamant", moves:["Beak Blast","Pluck","Fury Attack","Rock Smash","Roost","Screech"], stats:{hp:8,atk:14,def:6,spatk:3,spdef:4,spd:6} },
+               { s:"Xatu", lv:31, abil:["Early Bird","Probability Control"], nature:"Timid", moves:["Air Slash","Ominous Wind","Confuse Ray","Night Shade","Stored Power","Teleport"], stats:{hp:5,def:6,spatk:13,spdef:6,spd:11} },
+               { s:"Vespiquen", lv:31, abil:["Rally","Friend Guard"], nature:"Impish", moves:["Slash","Power Gem","Heal Order","Defend Order","Pursuit","Toxic"], stats:{hp:8,atk:8,def:11,spdef:11,spd:3} },
+               { s:"Kilowattrel", lv:31, abil:["Wind Power","Competitive"], nature:"Timid", moves:["Air Slash","Volt Switch","Signal Beam","Agility","Air Cutter","Roost"], stats:{hp:5,def:4,spatk:13,spdef:5,spd:14} },
+               { s:"Hawlucha", lv:32, abil:["Unburden","Hustle"], nature:"Jolly", moves:["Flying Press","Aerial Ace","Encore","Hone Claws","Roost","Wing Attack"], stats:{hp:8,atk:13,def:4,spdef:4,spd:13} } ] },
+      { name:"Wave 2 \u{B7} Wind Shear", ring:1, sig:2,
+        note:"The pace wave \u{2014} the one that teaches them to walk away. TWO Crobat hunt as a pair and are the only\nthings here in a hurry; they are what stops the wave being a wall the party can ignore. Mandibuzz\nwalls and throws Foul Play (it swings with the PARTY's own Attack, so it punishes your physical\nhitters), Altaria sets up Dragon Dance behind Cotton Guard, and Drifblim is a 15-HP status sponge\nthat shrugs off every Normal and Fighting move the party owns. The tailwind still blows, so they\nkeep the first strike. The answer is not to kill them \u{2014} it is to still be standing when the wind\nrecalls them.",
+        mons:[
+               { s:"Crobat", lv:34, nick:"Crobat A", abil:["Infiltrator","Insomnia"], nature:"Jolly", moves:["Air Cutter","Poison Fang","Bite","Swift","Confuse Ray","Wing Attack"], stats:{hp:8,atk:12,def:5,spdef:5,spd:14} },
+               { s:"Crobat", lv:33, nick:"Crobat B", abil:["Inner Focus","Vanguard"], nature:"Jolly", moves:["Air Cutter","Poison Fang","Bite","Swift","Astonish","Supersonic"], stats:{hp:7,atk:12,def:5,spdef:5,spd:14} },
+               { s:"Altaria", lv:34, abil:["Natural Cure","Serene Grace"], nature:"Careful", moves:["Dragon Dance","Take Down","Cotton Guard","Disarming Voice","Dragon Claw","Roost"], stats:{hp:8,atk:8,def:9,spdef:11,spd:8} },
+               { s:"Drifblim", lv:34, abil:["Unburden","Absorb Force"], nature:"Modest", moves:["Hex","Ominous Wind","Payback","Stockpile","Shadow Ball","Charge Beam"], stats:{hp:14,def:6,spatk:10,spdef:8,spd:6} },
+               { s:"Braviary", lv:34, abil:["Sheer Force","Defiant"], nature:"Adamant", moves:["Aerial Ace","Slash","Hone Claws","Scary Face","Rock Slide","Defog"], stats:{hp:10,atk:14,def:6,spdef:6,spd:8} },
+               { s:"Mandibuzz", lv:34, abil:["Overcoat","Big Pecks"], nature:"Careful", moves:["Foul Play","Punishment","Feint Attack","Nasty Plot","Dark Pulse","Roost"], stats:{hp:11,atk:7,def:11,spdef:10,spd:5} } ] },
+      { name:"Wave 3 \u{B7} The Stormwall", ring:2, sig:2.5,
+        note:"The wall, on a 16-across eye \u{2014} there is nowhere left to stand politely, and now a SANDSTORM rolls\nin: it chips your whole team every round, while Celesteela (Steel) and Mandibuzz (Overcoat) do not\nfeel a grain of it. Celesteela (Gigantic, Steel/Flying) anchors the centre and simply out-tanks the\nparty. Vespiquen is the Queen that keeps the wall alive \u{2014} Friend Guard cuts the damage to every ally\nand Heal Order tops them back up, so if you do not drop her you chip forever. The Braviary and\nMandibuzz from Wind Shear return heavier. Clear the sand or out-last it; you will not out-muscle it.",
+        mons:[
+               { s:"Celesteela", lv:38, abil:["Beast Boost","Battle Armor"], nature:"Sassy", moves:["Flash Cannon","Iron Head","Giga Drain","Leech Seed","Iron Defense","Smack Down"], stats:{hp:12,atk:4,def:12,spatk:12,spdef:8} },
+               { s:"Braviary", lv:37, abil:["Sheer Force","Defiant"], nature:"Adamant", moves:["Aerial Ace","Slash","Hone Claws","Rock Slide","Scary Face","Defog"], stats:{hp:10,atk:15,def:7,spdef:7,spd:8} },
+               { s:"Mandibuzz", lv:37, abil:["Overcoat","Weak Armor"], nature:"Careful", moves:["Foul Play","Punishment","Nasty Plot","Dark Pulse","Feint Attack","Roost"], stats:{hp:11,atk:7,def:12,spdef:11,spd:6} },
+               { s:"Crobat", lv:37, abil:["Infiltrator","Insomnia"], nature:"Jolly", moves:["Acrobatics","Poison Fang","Air Cutter","Bite","Swift","Confuse Ray"], stats:{hp:8,atk:13,def:6,spdef:5,spd:15} },
+               { s:"Altaria", lv:37, abil:["Natural Cure","Serene Grace"], nature:"Careful", moves:["Dragon Breath","Dragon Dance","Dragon Claw","Ice Beam","Cotton Guard","Roost"], stats:{hp:8,atk:9,def:10,spdef:12,spd:8} },
+               { s:"Vespiquen", lv:37, abil:["Rally","Friend Guard"], nature:"Impish", moves:["Air Slash","Slash","Power Gem","Heal Order","Defend Order","Toxic"], stats:{hp:11,atk:7,def:12,spdef:12,spd:5} } ] },
+      { name:"Wave 4 \u{B7} Twin Gales", ring:3, sig:5,
+        note:"TWIN GALES. Nobody's escorts \u{2014} TWO MEGAS alone in a 12-across eye, both built \u{2728} already Mega\nEvolved, no Key Stone to wait on, both on the board from the start. The sandstorm still blows: it\nkeeps chipping the party, Mega Clefable's Magic Guard ignores it, and it barely scratches Pinsir.\n  \u{2022} Mega Pinsir \u{2014} 2 bars. Aerilate turns its Normal moves (Return, Double-Edge, Quick Attack) into\n    Flying moves WITH STAB, and Mold Breaker ignores the party's defensive Abilities. The fast\n    physical wrecker; it hunts the squishiest thing it can reach.\n  \u{2022} Mega Clefable \u{2014} 3 bars. Magic Bounce reflects the party's status moves straight back, Magic\n    Guard shrugs off all indirect damage (the sandstorm included), and it carries full special\n    coverage (Thunderbolt, Ice Beam, Flamethrower, Dazzling Gleam). The bulky brain of the pair.\n\u{1F53B} BOTH ARE ROGUE MEGAS (wild + Mega + Boss Template): each resists every attack ONE FURTHER STEP\nunless the attacker is itself a Mega, and super-effective lands as neutral. That is worth far more\nthan the 77 Levels the wave costs on paper \u{2014} \u{2696} the Levels lie, so Significance is set high.\n\u{1F53B} DIAL (Sim-tuned vs the live party, flyers attacking Pokemon not handlers): Clefable at 3 bars\nruns the whole gauntlet ~68% party win, ending ~15.6 of 18 down on ~10% HP \u{2014} a near-run thing. Too\nbrutal? Drop Clefable to 2 bars (~87% win). Tornadus to 4 bars is a near-certain wipe \u{2014} keep that for\na party that actually brings a Mega. Don't switch a Boss Template off: that strips the Rogue Mega step.",
+        mons:[
+               { s:"Pinsir", lv:38, abil:["Mold Breaker","Moxie"], nature:"Adamant", moves:["Return","Double-Edge","Quick Attack","Close Combat","Earthquake","Swords Dance"], stats:{hp:8,atk:14,def:6,spdef:6,spd:14}, mega:"Mega Pinsir", boss:2 },
+               { s:"Clefable", lv:39, abil:["Magic Guard","Frisk"], nature:"Modest", moves:["Dazzling Gleam","Thunderbolt","Ice Beam","Flamethrower","Psychic","Calm Mind"], stats:{hp:10,def:8,spatk:14,spdef:10,spd:7}, mega:"Mega Clefable", boss:3 } ] },
+      { name:"Wave 5 \u{B7} The Eye of the Storm", ring:4, sig:5,
+        note:"\u{1F3C6} THE EYE OF THE STORM. Tornadus \u{2014} the gym leader \u{2014} alone in an 8-across eye, in its Therian\nforme: 3 HP bars, three turns a round, Regenerator healing it between them, and Windveiled keeping\nit slippery. It brings its own weather: RAIN, and in its storm its HURRICANE cannot miss \u{2014} it is the\nonly thing left standing in the gale, and the ring is as small as it gets. Force the sky to clear\nwith a weather-setter of your own and you take the auto-hit away from it.\n\u{2696} It reads 50 Levels and plays like the legendary it is \u{2014} three bars and a worn party in a box it\ncannot leave. Significance is set high for the same reason the Megas' was.\n\u{1F32C} GM OPTION: seed its Sky aura on the card (\u{1F300} +2 Combat Stages) for the full legendary feel.",
+        mons:[
+               { s:"Tornadus Therian", lv:50, abil:["Regenerator","Windveiled"], nature:"Naive", moves:["Air Slash","Hurricane","Extrasensory","Crunch","Revenge","Agility"], stats:{hp:10,atk:10,def:6,spatk:14,spdef:6,spd:14}, boss:3 } ] },
     ] },
 ];
 /* The everyday budget this gauntlet is priced against -- the same line ⚖ Difficulty draws. */
@@ -47001,7 +47154,7 @@ function clampFloatPos(p){
 /* Alt+Shift+0 puts the shop, initiative and roll-feed windows back in their home corners. */
 function resetFloatPositions(){
   ["ptu_shop_pos","ptu_init_pos","ptu_rollfeed_pos"].forEach(k=>{ try{ localStorage.removeItem(k); }catch(e){} });
-  codecPosSave(null); { const cb = document.getElementById("callOverlay"); if(cb) cb.style.transform = ""; }   // the Codec too
+  codecPosSave(null); { const cb = document.getElementById("callStack"); if(cb) cb.style.transform = ""; }   // the Codec stack too
   try{ renderRollFeed(); }catch(e){}
   try{ if(typeof renderMap==="function") renderMap(); }catch(e){}
   try{ refreshShopPanel(); }catch(e){}
@@ -48386,6 +48539,11 @@ function simDefStat(D, isPhys){
 }
 /* Vulnerable / Asleep / Frozen / Tripped / Blinded targets apply no Evasion at all (Core p.246). */
 const SIM_NO_EVA = ["vulnerable","sleep","frozen","tripped","blinded"];
+/* The same rule for the live table: a Vulnerable / Asleep / Frozen / Tripped / Blinded creature —
+   or one that is Knocked Out or Dead — applies no Evasion of any sort against attacks (Core
+   p.246/249). The 🎯 target picker reads this so its hit/miss verdict matches. */
+const NO_EVASION_STATUS = ["vulnerable","sleep","frozen","tripped","blinded","knockedOut","dead"];
+function isConsideredVulnerable(o){ return !!(o && Array.isArray(o.statuses) && NO_EVASION_STATUS.some(k => o.statuses.includes(k))); }
 function simEva(D, isPhys, cfg){
   /* A Swarm's Accuracy bonus is subtracted here rather than added to the roll - `need` is
      `pr.ac + simEva(...)`, so the two are identical, and doing it here keeps it out of Evasion
@@ -52219,7 +52377,7 @@ function normRolls(data){
     ? data.blessings.filter(b => b && typeof b==="object" && b.id && (b.left||0) > 0) : [];
   /* …and so does the 📱 phone: the GM's contact list and the call on the line (see renderCallOverlay) */
   data.contacts = Array.isArray(data.contacts) ? data.contacts.filter(c => c && typeof c==="object" && c.id) : [];
-  data.calls = Array.isArray(data.calls) ? data.calls.filter(c => c && typeof c==="object" && c.id) : [];
+  data.calls = Array.isArray(data.calls) ? data.calls.filter(c => c && typeof c==="object" && c.id).map(normCall) : [];
   if("clock" in data && !(data.clock && typeof data.clock==="object")) delete data.clock;   // the in-lore clock (loreClock)
   return data;
 }
@@ -52524,6 +52682,7 @@ function renderBlessingPops(){
 var phoneRingTimer = null, phoneRingCall = null;
 var phoneMinimised = {};          // call id → this screen tucked the Codec away
 var phoneNoticed = {};            // call id → this screen already toasted "incoming call"
+var codecSpeakAs = {};            // call id → which of my ends I'm speaking as (group calls)
 function phoneSoundOn(){ return localStorage.getItem("ptu_phone_sound") !== "0"; }
 function phoneContacts(){
   const d = cloud.rolls && cloud.rolls.data;
@@ -52583,8 +52742,54 @@ function phoneEndLook(end){
   return { name:(t && t.name) || end.name || "Trainer", img:(t && avatarUrl(t)) || "", focus:(t && avatarFocusOf(t)) || null };
 }
 function phoneEndIsMine(end){ return !!end && end.kind === "player" && ownsRow(cloud.byId[end.sheetId]); }
+/* ---------- a call is a group now ----------
+   `call.parts` is the list of ends on the call (two or more); `call.caller` is the end that placed it
+   (always on the line); `call.joined` maps an end's key → true once that end has picked up. The old
+   one-to-one shape (`from`/`to`) is read through these helpers too, so a call placed before this change,
+   or a saved row from an older build, still works. More than one call can be live at the same time. */
+function endKey(end){
+  if(!end || typeof end !== "object") return "";
+  return end.kind === "contact" ? ("c:" + end.cid) : ("p:" + end.sheetId);
+}
+function callEnds(call){
+  if(!call) return [];
+  const list = Array.isArray(call.parts) ? call.parts : [call.from, call.to];
+  return list.filter(e => e && typeof e === "object" && endKey(e));
+}
+function callCaller(call){
+  if(!call) return null;
+  return (call.caller && typeof call.caller === "object" && endKey(call.caller)) ? call.caller : (call.from || callEnds(call)[0] || null);
+}
+function sameEnd(a, b){ return !!a && !!b && endKey(a) === endKey(b); }
+/* every call carries parts/caller/joined once it's been through here (normRolls runs it on each sync) */
+function normCall(c){
+  if(!c || typeof c !== "object") return c;
+  let parts = (Array.isArray(c.parts) ? c.parts.slice() : [c.from, c.to])
+    .filter(e => e && typeof e === "object" && endKey(e));
+  const seen = {}; parts = parts.filter(e => { const k = endKey(e); if(seen[k]) return false; seen[k] = 1; return true; });  // nobody twice
+  c.parts = parts;
+  if(!c.caller || typeof c.caller !== "object" || !endKey(c.caller)) c.caller = c.from || parts[0] || null;
+  if(!c.joined || typeof c.joined !== "object" || Array.isArray(c.joined)) c.joined = {};
+  if(c.caller) c.joined[endKey(c.caller)] = true;                                   // the caller is always on the line
+  if(c.state === "live" && c.to && endKey(c.to)) c.joined[endKey(c.to)] = true;     // a legacy 2-party "live" call: the callee had answered
+  return c;
+}
+/* has this end picked up? the caller always has. a ringing end is one that's been called but not yet joined. */
+function endJoined(call, end){ return !!call && (sameEnd(callCaller(call), end) || !!(call.joined && call.joined[endKey(end)])); }
+function endRinging(call, end){ return !!call && !sameEnd(callCaller(call), end) && !endJoined(call, end); }
+function callAnyAnswered(call){ return callEnds(call).some(e => !sameEnd(callCaller(call), e) && endJoined(call, e)); }
+/* the ends THIS screen controls: Trainer sheets it owns (the GM's own NPC sheets included), plus — for
+   the GM — every contact, which the GM voices. This is also what fixes "Listening in" on a call you own. */
+function callMyEnds(call){
+  return callEnds(call).filter(e => phoneEndIsMine(e) || (cloud.isGM && e.kind === "contact"));
+}
+function callMyJoinedEnds(call){ return callMyEnds(call).filter(e => endJoined(call, e)); }
+function callMyRingingEnds(call){ return callMyEnds(call).filter(e => endRinging(call, e)); }
+function callIAmCaller(call){ return callMyEnds(call).some(e => sameEnd(callCaller(call), e)); }
 function callMine(call){
-  return !!call && (phoneEndIsMine(call.from) || phoneEndIsMine(call.to) || normName(call.by) === normName(cloud.name));
+  if(!call) return false;
+  if(normName(call.by) === normName(cloud.name)) return true;
+  return callEnds(call).some(e => phoneEndIsMine(e));
 }
 function callVisible(call){ return !!call && (cloud.isGM || !call.private || callMine(call)); }
 /* ---------- the two kinds of call ----------
@@ -52609,53 +52814,72 @@ function pickCallKind(name, privWho, onPick, back){
   modal({ title:`\u{1F4DE} Call ${name}`, bodyNode:body,
     footNodes:[el("button",{class:"btn-secondary",onclick:back || openPhone},"\u2039 Back")] });
 }
-/* who picks up: a contact is voiced by the GM; a Trainer by their own player (the GM may answer for them) */
-function callCanAnswer(call){
-  if(!call || call.state !== "ringing") return false;
-  return !!cloud.isGM || phoneEndIsMine(call.to);
-}
-/* whose screen rings: the callee's — the GM for a contact, the player for their Trainer */
-function callRingsHere(call){
-  if(!call || call.state !== "ringing") return false;
-  return call.to && call.to.kind === "contact" ? !!cloud.isGM : phoneEndIsMine(call.to);
-}
-/* who may speak: a call's own ends, and the GM only where a contact is on the line (they voice it). A
-   call between two players has no part for the GM, so the GM listens in — and can still hang it up. */
-function phoneCallHasContact(call){ return !!call && ((call.to && call.to.kind === "contact") || (call.from && call.from.kind === "contact")); }
-function callCanTalk(call){
-  if(!call) return false;
-  return cloud.isGM ? phoneCallHasContact(call) : callMine(call);
-}
-function callCanHangUp(call){ return !!call && (!!cloud.isGM || callMine(call)); }
-/* which side a line typed on THIS screen belongs to: the player's own end, or — for the GM — the contact's */
-function callMySide(call){
-  if(!cloud.isGM) return (phoneEndIsMine(call.to) && !phoneEndIsMine(call.from)) ? "R" : "L";
-  return call.to && call.to.kind === "contact" ? "R" : "L";
-}
+/* who can pick up on THIS screen: an end we control that is still ringing */
+function callCanAnswer(call){ return !!call && callMyRingingEnds(call).length > 0; }
+/* whose screen rings: a screen that controls a ringing end */
+function callRingsHere(call){ return callCanAnswer(call); }
+/* who may speak: anyone who controls an end that has joined. The GM voices contacts AND any NPC sheet
+   they own, so a call the GM is a party to is never just "Listening in". A bystander on a public call
+   between other people still only listens. */
+function callCanTalk(call){ return !!call && callMyJoinedEnds(call).length > 0; }
+function callCanHangUp(call){ return !!call && (!!cloud.isGM || callMyEnds(call).length > 0); }
+/* place a call: `to` is one end or a list of ends (a group call). The caller is on the line at once; the
+   rest ring until they pick up. */
 function placeCall(from, to, priv){
   if(mode !== "cloud"){ toast("\u{1F4F5} The phone needs the cloud table"); return false; }
-  if(phoneCalls().length){ toast("\u{1F4F5} The line is busy \u2014 someone is already on a call"); return false; }
-  phoneData().calls = [{ id:uid(), from, to, state:"ringing", private:!!priv,
-                         by:(cloud.name||"").trim(), at:Date.now(), lines:[] }];
+  const callees = (Array.isArray(to) ? to : [to]).filter(e => e && typeof e === "object" && endKey(e));
+  if(!from || !endKey(from) || !callees.length){ toast("\u{1F4F5} Nobody to call"); return false; }
+  const parts = [from, ...callees].filter((e, i, a) => a.findIndex(x => sameEnd(x, e)) === i);
+  if(parts.length < 2){ toast("\u{1F4F5} Nobody to call"); return false; }
+  const joined = {}; joined[endKey(from)] = true;
+  phoneData().calls = [...phoneCalls(), { id:uid(), parts, caller:from, joined, state:"ringing",
+                       private:!!priv, by:(cloud.name||"").trim(), at:Date.now(), lines:[] }];
   saveRolls(); renderCallOverlay();
   return true;
 }
+/* pick up: every ringing end this screen controls joins the call */
 function answerCall(id){
   const c = phoneCallById(id); if(!c) return;
-  c.state = "live"; c.liveAt = Date.now();
+  if(!c.joined || typeof c.joined !== "object") c.joined = {};
+  callMyRingingEnds(c).forEach(e => { c.joined[endKey(e)] = true; });
+  c.state = "live"; c.liveAt = c.liveAt || Date.now();
   saveRolls(); renderCallOverlay();
 }
-function hangUpCall(id){
+function endCall(id){
   if(!cloud.rolls) return;
   cloud.rolls.data.calls = phoneCalls().filter(c => c.id !== id);
   saveRolls(); renderCallOverlay();
 }
-function sayOnCall(id, text){
+/* drop the ends this screen controls. If that takes out the caller, or leaves the caller with nobody,
+   the call is over. The GM, and the caller, END the whole call; anyone else just leaves it. */
+function dropMyEnds(id, ringingOnly){
+  const c = phoneCallById(id); if(!c) return;
+  const mine = {}; (ringingOnly ? callMyRingingEnds(c) : callMyEnds(c)).forEach(e => mine[endKey(e)] = 1);
+  c.parts = callEnds(c).filter(e => !mine[endKey(e)]);
+  if(c.joined) Object.keys(mine).forEach(k => { delete c.joined[k]; });
+  const others = c.parts.filter(e => !sameEnd(callCaller(c), e));
+  if(!c.parts.some(e => sameEnd(callCaller(c), e)) || !others.length){ endCall(id); return; }
+  saveRolls(); renderCallOverlay();
+}
+function leaveCall(id){
+  const c = phoneCallById(id); if(!c) return;
+  if(cloud.isGM || callIAmCaller(c)){ endCall(id); return; }
+  dropMyEnds(id, false);
+}
+function declineCall(id){ dropMyEnds(id, true); }
+// kept so older call sites / saved rows keep working
+function hangUpCall(id){ endCall(id); }
+/* say a line, as one of the ends this screen controls (`ek` is the Codec's "speak as" pick when a screen
+   voices more than one end). Each line remembers the end that spoke, so every screen colours it — mine
+   vs theirs — for itself. */
+function sayOnCall(id, text, ek){
   const c = phoneCallById(id); text = String(text || "").trim();
   if(!c || !text) return;
-  const side = callMySide(c);
-  const who = phoneEndLook(side === "L" ? c.from : c.to).name;
-  c.lines = [...(Array.isArray(c.lines) ? c.lines : []), { id:uid(), side, who, text:text.slice(0, 400), at:Date.now() }].slice(-40);
+  const mine = callMyJoinedEnds(c);
+  if(!mine.length) return;
+  const speaker = mine.find(e => endKey(e) === ek) || mine[0];
+  const who = phoneEndLook(speaker).name;
+  c.lines = [...(Array.isArray(c.lines) ? c.lines : []), { id:uid(), ek:endKey(speaker), who, text:text.slice(0, 400), at:Date.now() }].slice(-40);
   saveRolls(); renderCallOverlay();
 }
 function saveContactRec(c){
@@ -52954,6 +53178,7 @@ function openPhone(){
   }
   modal({ title:"\u{1F4F1} Phone", bodyNode:body, footNodes:[
     gm ? el("button",{class:"btn-secondary",onclick:()=>editContact(null)},"\uFF0B New contact") : "",
+    !gm ? el("button",{class:"btn-secondary",onclick:openGroupCall},"\u{1F465} Group call") : "",
     el("button",{class:"btn-primary",onclick:closeModal},"Close") ]});
 }
 function contactRow(c){
@@ -53053,13 +53278,56 @@ function callPartyMember(sheetId, priv){
   if(!r || !liveCharRow(r) || ownsRow(r)) return;
   if(placeCall(phonePartyEnd(me.id), phonePartyEnd(sheetId), priv)) closeModal();
 }
-/* GM: the contact rings one of the party — their Codec opens with the contact on the left */
+/* a player starts a group call: tick any mix of contacts and other players, then pick the kind. Everyone
+   ticked rings and picks up on their own screen; more than two can be on one call. */
+function openGroupCall(){
+  const me = phoneMyRow();
+  if(!me){ toast("\u{1F4F5} You need a Trainer sheet of your own to make a call"); return; }
+  const mine = phonePartyEnd(me.id);
+  const picks = new Map();
+  const contacts = phoneContacts().filter(contactVisible).slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||"")));
+  const party = phonePartyRows();
+  const body = el("div",{class:"phone"});
+  body.append(el("div",{class:"small muted",style:"margin-bottom:8px"},
+    "Pick everyone to bring on the call \u2014 contacts, other players, or a mix. They each ring and pick up on their own screen."));
+  const countNote = el("div",{class:"small muted",style:"margin:4px 0 10px"});
+  const rowFor = (end, name, img, focus, sub) => {
+    const key = endKey(end);
+    const cb = el("input",{type:"checkbox", onchange:()=>{ if(cb.checked) picks.set(key, end); else picks.delete(key); paint(); }});
+    const r = el("label",{class:"phone-row pick-row"});
+    r.append(el("span",{class:"pick-cb"}, cb), contactAvatar(img, name, "phone-av", focus),
+      el("div",{class:"phone-mid"}, el("div",{class:"phone-name"}, name), sub ? el("div",{class:"small muted"}, sub) : ""));
+    return r;
+  };
+  if(contacts.length){
+    body.append(el("div",{class:"phone-section"},"\u{1F4F1} Contacts"));
+    contacts.forEach(c => body.append(rowFor(phoneContactEnd(c), c.name || "Unknown", c.img, c.imgFocus, `\u{1F4E1} ${contactFreq(c)}`)));
+  }
+  if(party.length){
+    body.append(el("div",{class:"phone-section"},"\u{1F465} Party"));
+    party.forEach(r => { const look = phoneEndLook(phonePartyEnd(r.id)); body.append(rowFor(phonePartyEnd(r.id), look.name, look.img, look.focus, r.owner_name ? `Played by ${r.owner_name}` : "")); });
+  }
+  if(!contacts.length && !party.length) body.append(el("div",{class:"small muted"},"Nobody to call yet."));
+  const go = priv => { const callees = [...picks.values()]; if(!callees.length){ toast("Pick at least one person"); return; } if(placeCall(mine, callees, priv)) closeModal(); };
+  const kindWrap = el("div",{style:"margin-top:12px"});
+  const paint = () => {
+    const n = picks.size;
+    countNote.textContent = n ? `${n} on the call with you` : "Nobody picked yet";
+    kindWrap.innerHTML = "";
+    if(n){ const names = [...picks.values()].map(e => phoneEndLook(e).name); kindWrap.append(callKindTiles(`you, ${names.join(", ")} and the GM`, go)); }
+  };
+  paint();
+  modal({ title:"\u{1F465} Group call", bodyNode: el("div",{}, countNote, body, kindWrap),
+    footNodes:[el("button",{class:"btn-secondary",onclick:openPhone},"\u2039 Back")] });
+}
+/* GM: a contact rings the players you tick — each one's Codec opens with the contact on the line */
 function ringPlayerFrom(cid){
   const c = phoneContactById(cid); if(!c || !cloud.isGM) return;
   const rows = Object.values(cloud.byId || {}).filter(liveCharRow);
+  const picks = new Map();
   const body = el("div",{});
   body.append(el("div",{class:"small muted",style:"margin-bottom:10px"},
-    `${c.name || "This contact"} rings one of the party. The Codec opens with ${c.name || "the contact"} on the left and the player on the right; they pick up from their own screen.`));
+    `${c.name || "This contact"} rings the players you pick. Each one's Codec opens with ${c.name || "the contact"} on the line; they pick up from their own screen.`));
   // which kind of call, before who. Starts 🌐 Public every time, so a private call is always picked on purpose.
   let priv = false;
   const blurb = el("div",{class:"small muted"});
@@ -53067,19 +53335,21 @@ function ringPlayerFrom(cid){
   const bPriv = el("button",{type:"button",onclick:()=>{ priv = true;  paintKind(); }}, "\u{1F512} Private call");
   const paintKind = () => {
     bPub.classList.toggle("on", !priv); bPriv.classList.toggle("on", priv);
-    blurb.textContent = callKindBlurb(priv, "the player you ring and you");
+    blurb.textContent = callKindBlurb(priv, "the players you ring and you");
   };
   paintKind();
   body.append(el("div",{class:"call-kind-bar"}, el("div",{class:"phone-scope"}, bPub, bPriv), blurb));
   if(!rows.length) body.append(el("div",{class:"small muted"},"No player sheets in this campaign yet."));
   rows.forEach(r => {
-    const look = phoneEndLook(phonePartyEnd(r.id));
-    body.append(el("button",{class:"phone-pick",onclick:()=>{ if(placeCall(phoneContactEnd(c), phonePartyEnd(r.id), priv)) closeModal(); }},
-      contactAvatar(look.img, look.name, "phone-av", look.focus),
+    const look = phoneEndLook(phonePartyEnd(r.id)), end = phonePartyEnd(r.id), key = endKey(end);
+    const cb = el("input",{type:"checkbox", onchange:()=>{ if(cb.checked) picks.set(key, end); else picks.delete(key); }});
+    body.append(el("label",{class:"phone-pick pick-row"},
+      el("span",{class:"pick-cb"}, cb), contactAvatar(look.img, look.name, "phone-av", look.focus),
       el("span",{}, look.name, r.owner_name ? el("span",{class:"muted",style:"font-weight:400"}, ` \u00b7 ${r.owner_name}`) : "")));
   });
+  const go = () => { const callees = [...picks.values()]; if(!callees.length){ toast("Pick at least one player"); return; } if(placeCall(phoneContactEnd(c), callees, priv)) closeModal(); };
   modal({ title:`\u{1F4DE} ${c.name || "Contact"} calls\u2026`, bodyNode:body,
-    footNodes:[el("button",{class:"btn-secondary",onclick:()=>openContact(c.id)},"\u2039 Back")] });
+    footNodes:[el("button",{class:"btn-secondary",onclick:()=>openContact(c.id)},"\u2039 Back"), el("button",{class:"btn-primary",onclick:go},"\u{1F4DE} Call")] });
 }
 /* GM: add or edit one contact. Works on a copy; nothing reaches the table until Save. `draft` is that
    copy coming back from the 🖼 framing window, so a half-done edit survives the trip. */
@@ -53162,24 +53432,35 @@ function renderCallOverlay(){
   paintPhoneClock();                // an open phone keeps up with the GM winding the in-lore clock
   const btn = document.getElementById("btnPhone");
   if(btn) btn.hidden = mode !== "cloud";
-  const old = document.getElementById("callOverlay");
-  const call = mode === "cloud" ? (phoneCalls().filter(callVisible).slice(-1)[0] || null) : null;
-  const ringHere = callRingsHere(call);
+  const calls = mode === "cloud" ? phoneCalls().filter(callVisible) : [];
+  // the top-bar 📱 flashes, and the ring beeps, for any call ringing on this screen
+  const ringHere = calls.some(callRingsHere);
   if(btn) btn.classList.toggle("phone-ringing", ringHere);
   /* A private call rings silently: the phone button still flashes and the toast still says who it is,
      but no beep gives it away to everyone else at the table. */
-  if(ringHere && !call.private && phoneSoundOn()) phoneStartRing(call.id); else phoneStopRing();
-  if(ringHere && !phoneNoticed[call.id]){
-    phoneNoticed[call.id] = true;
-    toast(`\u{1F4DE} Incoming ${call.private ? "private " : ""}call \u2014 ${phoneEndLook(call.from).name}`);
-  }
-  if(!call){ if(old) old.remove(); return; }
-  // same call → update in place, so a half-typed line (and its focus) survives every sync of the row
-  if(old && old.dataset.cid === call.id && old._update){ old._update(call); return; }
-  if(old) old.remove();
-  const box = buildCodec(call);
-  document.body.append(box);
-  box._update(call);
+  const soundCall = calls.find(c => callRingsHere(c) && !c.private);
+  if(soundCall && phoneSoundOn()) phoneStartRing(soundCall.id); else phoneStopRing();
+  calls.forEach(c => {
+    if(callRingsHere(c) && !phoneNoticed[c.id]){
+      phoneNoticed[c.id] = true;
+      toast(`\u{1F4DE} Incoming ${c.private ? "private " : ""}call \u2014 ${phoneEndLook(callCaller(c)).name}`);
+    }
+  });
+  let stack = document.getElementById("callStack");
+  if(!calls.length){ if(stack) stack.remove(); return; }
+  if(!stack){ stack = el("div",{id:"callStack", class:"codec-stack"}); document.body.append(stack); codecStackDraggable(stack); }
+  codecStackPlace(stack);
+  // reconcile the open Codecs against the live calls, updating matches in place so a half-typed line
+  // (its focus, and this screen's "speak as" pick) survives every sync of the row
+  const have = {};
+  Array.from(stack.children).forEach(ch => { if(ch.dataset && ch.dataset.cid) have[ch.dataset.cid] = ch; });
+  const want = new Set(calls.map(c => c.id));
+  Object.keys(have).forEach(cid => { if(!want.has(cid)) have[cid].remove(); });
+  calls.forEach(c => {
+    let box = have[c.id];
+    if(box && box._update){ box._update(c); }
+    else { box = buildCodec(c); stack.append(box); box._update(c); }
+  });
 }
 /* The Codec can be dragged anywhere on this screen: grab the frame (the portraits, the subtitles — anything
    that isn't a button or the text box). Where it was left is remembered per device; a double-click on the
@@ -53195,48 +53476,48 @@ function codecPosSave(p){
   codecPos = p || null;
   try{ if(p) localStorage.setItem("ptu_codec_pos", JSON.stringify(p)); else localStorage.removeItem("ptu_codec_pos"); }catch(e){}
 }
-function codecPlace(box){
+function codecStackPlace(stack){
   const p = codecPosNow();
-  if(!p){ box.style.transform = ""; return; }
+  if(!p){ stack.style.transform = ""; return; }
   const w = window.innerWidth || 800, h = window.innerHeight || 600;
-  // never far enough that the frame can't be grabbed again
+  // never far enough that a frame can't be grabbed again
   const x = Math.max(-w + 100, Math.min(w - 100, p.x)), y = Math.max(-50, Math.min(h - 110, p.y));
-  box.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  stack.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
-function codecDraggable(box, frame){
-  codecPlace(box);
+/* The whole Codec stack drags together: grab any frame (not a button or the text box). Where it's left is
+   remembered per device; a double-click on a frame, or Alt+Shift+0, puts the stack back home. The stack
+   itself is pointer-events:none, so the pointerdown it hears has bubbled up from a frame. */
+function codecStackDraggable(stack){
+  codecStackPlace(stack);
   const skip = t => !!(t && t.closest && t.closest("button,input,textarea,select,a"));
-  frame.addEventListener("pointerdown", ev => {
-    if((ev.button != null && ev.button > 0) || skip(ev.target)) return;
+  const onFrame = t => !!(t && t.closest && t.closest(".codec-frame"));
+  stack.addEventListener("pointerdown", ev => {
+    if((ev.button != null && ev.button > 0) || skip(ev.target) || !onFrame(ev.target)) return;
     ev.preventDefault();
     const sx = ev.clientX, sy = ev.clientY, p0 = codecPosNow() || { x:0, y:0 };
     let cur = p0, moved = false;
-    try{ frame.setPointerCapture(ev.pointerId); }catch(e){}
     const mv = e => {
       if(!moved && Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) < 4) return;
-      moved = true; box.classList.add("dragging");
+      moved = true; stack.classList.add("dragging");
       cur = { x: p0.x + e.clientX - sx, y: p0.y + e.clientY - sy };
-      codecPos = cur; codecPlace(box);
+      codecPos = cur; codecStackPlace(stack);
     };
     const up = () => {
-      frame.removeEventListener("pointermove", mv); frame.removeEventListener("pointerup", up); frame.removeEventListener("pointercancel", up);
-      box.classList.remove("dragging");
+      window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+      stack.classList.remove("dragging");
       if(moved) codecPosSave(cur);
     };
-    frame.addEventListener("pointermove", mv); frame.addEventListener("pointerup", up); frame.addEventListener("pointercancel", up);
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   });
-  frame.addEventListener("dblclick", ev => { if(skip(ev.target)) return; codecPosSave(null); codecPlace(box); });
+  stack.addEventListener("dblclick", ev => { if(skip(ev.target) || !onFrame(ev.target)) return; codecPosSave(null); codecStackPlace(stack); });
 }
 function buildCodec(call){
   const id = call.id;
-  const box = el("div",{id:"callOverlay", class:"codec"});
+  const box = el("div",{id:"callOverlay-" + id, class:"codec"});
   box.dataset.cid = id;
-  const side = cls => {
-    const s = el("div",{class:"codec-side " + cls}), pic = el("div",{class:"codec-pic"}), nm = el("div",{class:"codec-name"});
-    s.append(pic, nm);
-    return { s, pic, nm };
-  };
-  const L = side("left"), R = side("right");
+  const Lpic = el("div",{class:"codec-pic-wrap"});
+  const Lname = el("div",{class:"codec-name"});
+  const Lside = el("div",{class:"codec-side left"}, Lpic, Lname);
   const status = el("div",{class:"codec-status"});
   const kind = el("div",{class:"codec-kind"});
   const freq = el("div",{class:"codec-freq"});
@@ -53244,63 +53525,102 @@ function buildCodec(call){
   for(let i = 0; i < 8; i++) bars.append(el("i",{style:`--i:${i}`}));
   const mid = el("div",{class:"codec-mid"}, kind, status,
     el("div",{class:"codec-tune"}, el("span",{},"\u25C0"), freq, el("span",{},"\u25B6")), bars, el("div",{class:"codec-ptt"},"PTT"));
+  const Rwrap = el("div",{class:"codec-side right codec-others"});
   const subs = el("div",{class:"codec-subs"});
+  const asSel = el("select",{class:"codec-as", title:"Speak as", onchange:()=>{ codecSpeakAs[id] = asSel.value; }});
   const input = el("input",{type:"text", class:"codec-input", placeholder:"Say something\u2026", maxlength:"400"});
-  const say = () => { if(input.value.trim()){ sayOnCall(id, input.value); input.value = ""; input.focus(); } };
+  const say = () => { if(input.value.trim()){ sayOnCall(id, input.value, codecSpeakAs[id]); input.value = ""; input.focus(); } };
   input.addEventListener("keydown", e => { if(e.key === "Enter") say(); });
   const send   = el("button",{class:"codec-btn", onclick:say}, "SEND");
   const answer = el("button",{class:"codec-btn go", onclick:()=>answerCall(id)}, "\u{1F4DE} ANSWER");
-  const decline= el("button",{class:"codec-btn stop", onclick:()=>hangUpCall(id)}, "DECLINE");
-  const hang   = el("button",{class:"codec-btn stop", onclick:()=>hangUpCall(id)}, "HANG UP");
+  const decline= el("button",{class:"codec-btn stop", onclick:()=>declineCall(id)}, "DECLINE");
+  const hang   = el("button",{class:"codec-btn stop", onclick:()=>leaveCall(id)}, "HANG UP");
   const wait   = el("span",{class:"codec-wait"});
-  const ctrl = el("div",{class:"codec-ctrl"}, wait, input, send, answer, decline, hang);
+  const ctrl = el("div",{class:"codec-ctrl"}, wait, asSel, input, send, answer, decline, hang);
   const toggleMin = () => { phoneMinimised[id] = !phoneMinimised[id]; const c = phoneCallById(id); if(c) box._update(c); };
   const minBtn = el("button",{class:"codec-min", title:"Tuck the Codec away (on this screen only)", onclick:toggleMin}, "\u2581");
   const pill = el("button",{class:"codec-pill", title:"Open the Codec again", onclick:toggleMin});
-  const frame = el("div",{class:"codec-frame"}, minBtn, el("div",{class:"codec-screen"}, L.s, mid, R.s), subs, ctrl);
+  const frame = el("div",{class:"codec-frame"}, minBtn, el("div",{class:"codec-screen"}, Lside, mid, Rwrap), subs, ctrl);
   box.append(frame, pill);
-  codecDraggable(box, frame);
-  const paintPic = (slot, look) => {
-    const key = look.img ? look.img + "|" + JSON.stringify(normFocus(look.focus)) : ("#" + look.name);
-    if(slot.pic.dataset.key === key) return;          // no reloading the picture on every sync
-    slot.pic.dataset.key = key; slot.pic.innerHTML = "";
-    if(!look.img){ slot.pic.append(el("div",{class:"codec-initial"}, String(look.name || "?").trim().charAt(0).toUpperCase() || "?")); return; }
-    const img = el("img",{src:look.img, alt:""});
-    applyImgFocus(img, look.focus);                   // the contact's own framing (or the Trainer's portrait framing)
-    slot.pic.append(img);
+  // paint a portrait into a wrapper, reusing it unless the picture (or its framing) actually changed
+  const paintPicInto = (wrap, look, mini) => {
+    const key = (look.img ? look.img + "|" + JSON.stringify(normFocus(look.focus)) : ("#" + look.name)) + (mini ? "|m" : "");
+    if(wrap.dataset.key === key) return;
+    wrap.dataset.key = key; wrap.innerHTML = "";
+    const pic = el("div",{class:"codec-pic" + (mini ? " mini" : "")});
+    if(!look.img){ pic.append(el("div",{class:"codec-initial"}, String(look.name || "?").trim().charAt(0).toUpperCase() || "?")); }
+    else { const img = el("img",{src:look.img, alt:""}); applyImgFocus(img, look.focus); pic.append(img); }
+    wrap.append(pic);
   };
   const show = (n, on) => { n.style.display = on ? "" : "none"; };
   box._update = c => {
-    const fl = phoneEndLook(c.from), tl = phoneEndLook(c.to);
-    paintPic(L, fl); paintPic(R, tl);
-    L.nm.textContent = fl.name; R.nm.textContent = tl.name;
-    const ringing = c.state === "ringing";
+    const caller = callCaller(c);
+    const others = callEnds(c).filter(e => !sameEnd(caller, e));
+    const group = others.length > 1;
+    const cl = phoneEndLook(caller);
+    paintPicInto(Lpic, cl, false);
+    Lname.textContent = cl.name;
+    Rwrap.classList.toggle("group", group);
+    // rebuild the right side only when the set of others (or their joined-state) changes
+    const sig = others.map(e => endKey(e) + (endJoined(c, e) ? "+" : "-")).join(",");
+    if(Rwrap.dataset.sig !== sig){
+      Rwrap.dataset.sig = sig; Rwrap.innerHTML = "";
+      others.forEach(e => {
+        const ol = phoneEndLook(e);
+        const pw = el("div",{class:"codec-pic-wrap"}); paintPicInto(pw, ol, group);
+        Rwrap.append(el("div",{class:"codec-other"}, pw,
+          el("div",{class:"codec-name"}, ol.name, endJoined(c, e) ? "" : el("span",{class:"codec-ostate"},"\u2026ringing"))));
+      });
+    } else {
+      Array.from(Rwrap.children).forEach((cell, i) => {
+        const pw = cell.querySelector(".codec-pic-wrap");
+        if(pw && others[i]) paintPicInto(pw, phoneEndLook(others[i]), group);
+      });
+    }
+    const anyAns = callAnyAnswered(c);
+    const canAns = callCanAnswer(c);
+    const ringing = canAns || (!anyAns && callIAmCaller(c));
     box.classList.toggle("ringing", ringing);
-    const cEnd = (c.to && c.to.kind === "contact") ? c.to : (c.from && c.from.kind === "contact") ? c.from : null;
-    // with no contact on the line, the frequency is the number of the Trainer being rung — fixed per sheet
-    freq.textContent = cEnd ? contactFreq(phoneContactById(cEnd.cid) || { id:cEnd.cid }) : contactFreq({ id:(c.to && c.to.sheetId) || c.id });
-    status.textContent = ringing ? (callRingsHere(c) ? "INCOMING CALL" : "CALLING\u2026") : "CONNECTED";
-    // which kind of call it is, on every screen showing it, from the first ring — nobody mistakes one for the other
-    const ends = [c.from, c.to].filter(e => e && e.kind === "player").map(e => phoneEndLook(e).name);
+    // frequency: a single contact's or Trainer's number; "GROUP" for a conference
+    if(others.length === 1){
+      const e = others[0];
+      freq.textContent = e.kind === "contact" ? contactFreq(phoneContactById(e.cid) || { id:e.cid }) : contactFreq({ id:e.sheetId });
+    } else freq.textContent = "GROUP";
+    status.textContent = canAns ? "INCOMING CALL" : anyAns ? "CONNECTED" : "CALLING\u2026";
     kind.textContent = c.private ? "\u{1F512} PRIVATE" : "\u{1F310} PUBLIC";
     kind.classList.toggle("priv", !!c.private);
-    kind.title = c.private ? `Private call \u2014 only ${ends.join(", ")} and the GM can see it`
+    const pe = callEnds(c).filter(e => e && e.kind === "player").map(e => phoneEndLook(e).name);
+    kind.title = c.private ? `Private call \u2014 only ${pe.join(", ")} and the GM can see it`
                            : "Public call \u2014 everyone at the table can see it";
+    // the "speak as" picker: only when this screen voices more than one joined end
+    const mineJoined = callMyJoinedEnds(c);
+    if(mineJoined.length > 1){
+      const wantAs = mineJoined.map(e => endKey(e)).join(",");
+      if(asSel.dataset.want !== wantAs){
+        asSel.dataset.want = wantAs; asSel.innerHTML = "";
+        mineJoined.forEach(e => asSel.append(el("option",{value:endKey(e)}, "as " + phoneEndLook(e).name)));
+      }
+      if(!codecSpeakAs[id] || !mineJoined.some(e => endKey(e) === codecSpeakAs[id])) codecSpeakAs[id] = endKey(mineJoined[0]);
+      asSel.value = codecSpeakAs[id];
+    }
+    const myKeys = {}; callMyEnds(c).forEach(e => myKeys[endKey(e)] = 1);
     subs.innerHTML = "";
     const lines = (Array.isArray(c.lines) ? c.lines : []).slice(-4);
     if(!lines.length) subs.append(el("div",{class:"codec-line muted"}, ringing ? "\u2026" : "\u2014 the line is open \u2014"));
-    lines.forEach(ln => subs.append(el("div",{class:"codec-line " + (ln.side === "R" ? "r" : "l")},
+    lines.forEach(ln => subs.append(el("div",{class:"codec-line " + (myKeys[ln.ek] ? "r" : "l")},
       el("b",{}, `${ln.who || "?"}: `), ln.text)));
-    const canAns = callCanAnswer(c), talk = callCanTalk(c), canHang = callCanHangUp(c);
-    show(answer, ringing && canAns); show(decline, ringing && canAns);
-    show(input, !ringing && talk); show(send, !ringing && talk);
-    show(hang, canHang && !(ringing && canAns));
-    wait.textContent = ringing ? (canAns ? "" : canHang ? "Ringing\u2026" : `${fl.name} is calling ${tl.name}\u2026`)
-                               : (talk ? "" : "Listening in");
+    const talk = callCanTalk(c), canHang = callCanHangUp(c), iAmBoss = cloud.isGM || callIAmCaller(c);
+    show(answer, canAns); show(decline, canAns);
+    show(asSel, talk && !canAns && anyAns && mineJoined.length > 1);
+    show(input, talk && !canAns && anyAns); show(send, talk && !canAns && anyAns);
+    hang.textContent = iAmBoss ? "END CALL" : "HANG UP";
+    show(hang, canHang && !canAns);
+    wait.textContent = canAns ? "" : talk ? (anyAns ? "" : "Ringing\u2026") : ringing ? `${cl.name} is calling\u2026` : "Listening in";
     show(wait, !!wait.textContent);
     const min = !!phoneMinimised[c.id];
     box.classList.toggle("min", min);
-    pill.textContent = `${c.private ? "\u{1F512} " : ""}\u{1F4DE} ${fl.name} \u21C4 ${tl.name}${ringing ? " \u00b7 ringing" : ""}  \u25B2`;
+    const onames = others.map(e => phoneEndLook(e).name).join(", ");
+    pill.textContent = `${c.private ? "\u{1F512} " : ""}\u{1F4DE} ${cl.name} \u21C4 ${onames}${ringing ? " \u00b7 ringing" : ""}  \u25B2`;
   };
   return box;
 }
@@ -57029,7 +57349,149 @@ function partyGroups(map){
    one section per group of players on this board, saying where they are (the region's regionAreaHints: the
    zone under them, then the spots and stretches nearby) with that place's tables, each rolling round THAT
    group. Every other table sits folded underneath. */
+/* ── 🧭 Travel pacer (GM-only, local) ─────────────────────────────────────────────────────────
+   Measures how far the party token-group moves on a board and cues a wild-encounter check every
+   N squares. Kept OUT of the synced map rows (local state + localStorage) because it is pure GM
+   pacing — players never see it and it must never add egress. Paused automatically while ⚔ Battle
+   is on, so combat shuffling never counts as travel. Distance is straight-line (Euclidean) between
+   the party centre on one GM draw and the next, so one square = one metre on a scale map. */
+let mapTravelStore = null;
+function mapTravelAll(){
+  if(mapTravelStore && typeof mapTravelStore==="object") return mapTravelStore;
+  try{ mapTravelStore = JSON.parse(localStorage.getItem("ptu_travel") || "{}"); }catch(e){ mapTravelStore = null; }
+  if(!mapTravelStore || typeof mapTravelStore!=="object") mapTravelStore = {};
+  return mapTravelStore;
+}
+function mapTravelSaveStore(){ try{ localStorage.setItem("ptu_travel", JSON.stringify(mapTravelAll())); }catch(e){} }
+function mapTravelState(map){
+  const all = mapTravelAll();
+  let tp = all[map.id];
+  if(!tp || typeof tp!=="object") tp = all[map.id] = {};
+  if(typeof tp.on!=="boolean") tp.on = false;
+  if(typeof tp.step!=="number" || tp.step<1) tp.step = 20;
+  if(typeof tp.chance!=="number" || tp.chance<0 || tp.chance>100) tp.chance = 100;
+  if(typeof tp.auto!=="boolean") tp.auto = false;
+  if(typeof tp.dist!=="number" || tp.dist<0) tp.dist = 0;
+  if(typeof tp.total!=="number" || tp.total<0) tp.total = 0;
+  if(typeof tp.checks!=="number" || tp.checks<0) tp.checks = 0;
+  if(typeof tp.ready!=="boolean") tp.ready = false;
+  if(!tp.last || typeof tp.last.x!=="number" || typeof tp.last.y!=="number") tp.last = null;
+  return tp;
+}
+/* bank `d` squares of travel and roll a check for each whole step crossed; one placement per call */
+function mapTravelAdvance(map, tp, d){
+  if(!(d > 0)) return;
+  tp.dist += d; tp.total += d;
+  let fired = false, guard = 0;
+  while(tp.dist >= tp.step && guard++ < 200){
+    tp.dist -= tp.step; tp.checks++;
+    if(Math.random()*100 < tp.chance) fired = true;
+  }
+  mapTravelSaveStore();
+  if(fired) mapTravelFireCheck(map, tp);
+}
+/* called from renderMap on every GM draw: accumulate the real party movement since the last draw */
+function mapTravelSample(map, meta){
+  const tp = mapTravelAll()[map.id];
+  if(!tp || !tp.on) return;
+  const c = partyCenterCell(map);
+  if(!c) return;
+  // Pause during battle: keep the cursor current but bank nothing (combat shuffling ≠ travel).
+  if(meta && meta.battleOn){ tp.last = { x:c.x, y:c.y }; mapTravelSaveStore(); return; }
+  if(tp.last){
+    const d = Math.hypot(c.x - tp.last.x, c.y - tp.last.y);
+    // a single jump bigger than a few whole legs is a teleport / a token added or removed, not a
+    // walk — move the cursor but don't bank the distance
+    if(d > 0 && d <= tp.step * 3 + 8) mapTravelAdvance(map, tp, d);
+  }
+  tp.last = { x:c.x, y:c.y };
+  mapTravelSaveStore();
+}
+/* a check came up: either auto-roll the encounter or just flag the GM to roll it by hand */
+function mapTravelFireCheck(map, tp){
+  if(tp.auto){
+    setTimeout(()=>mapTravelAutoRoll(map, tp), 0);          // defer: placeEncounterAround re-renders
+  } else {
+    tp.ready = true; mapTravelSaveStore();
+    toast("\u{1F9ED} Travel check — tap \u{1F3B2} Wild to roll (party has moved " + Math.round(tp.total) + " sq)");
+    setTimeout(()=>{ try{ renderMap(); }catch(e){} }, 0);   // flip the bar pill to its ❗ ready state
+  }
+}
+/* auto mode: find the party's zone the way 🎲 Wild does and drop a hidden encounter round them */
+function mapTravelAutoRoll(map, tp){
+  try{
+    const areas = (typeof ENC_AREAS !== "undefined" ? ENC_AREAS.filter(inSiteRegion) : []);
+    if(!areas.length){ toast("\u{1F9ED} Traveled " + Math.round(tp.total) + " sq — no encounter table for this region"); return; }
+    const groups = partyGroups(map);
+    if(!groups.length){ tp.ready = true; mapTravelSaveStore(); toast("\u{1F9ED} Travel check — no players on the board to roll around"); renderMap(); return; }
+    const g = groups[0];
+    const hints = (typeof regionAreaHints === "function") ? regionAreaHints(map, g.center).filter(a => areas.includes(a)) : [];
+    const area = hints[0] || null;
+    if(!area){ tp.ready = true; mapTravelSaveStore(); toast("\u{1F9ED} Travel check — no table where the party stands; tap \u{1F3B2} Wild"); renderMap(); return; }
+    const enc = rollWildEncounter(area, { quiet:true });
+    if(!enc) return;
+    const n = placeEncounterAround(map, enc, g.center, { dist:7, hidden:true });
+    toast("\u{1F9ED}\u{1F3B2} " + enc.name + ": " + n + " appeared near " + (g.names.join(", ") || "the party") + " (hidden)");
+  }catch(e){ if(window.console && console.warn) console.warn("travel auto-roll", e); }
+}
+/* the drawer entry (Scene group) — always present, opens the settings panel */
+function mapTravelSceneBtn(map){
+  const tp = mapTravelState(map);
+  return el("button",{class:"btn-secondary" + (tp.on ? " on" : ""), onclick:()=>openMapTravel(map),
+    title:"Count how far the party moves and cue a wild-encounter check every N squares (paused during ⚔ Battle)"},
+    tp.on ? "\u{1F9ED} Travel pacer · on" : "\u{1F9ED} Travel pacer");
+}
+/* the settings panel */
+function openMapTravel(map){
+  const tp = mapTravelState(map); tp.ready = false; mapTravelSaveStore();
+  const body = el("div",{});
+  const onBtn = el("button",{});
+  const meter = el("div",{style:"margin:10px 0"});
+  const setOnLabel = ()=>{ onBtn.textContent = tp.on ? "⏸ Tracking — on" : "▶ Start tracking"; onBtn.className = "btn-" + (tp.on ? "primary on" : "secondary"); };
+  const refresh = ()=>{
+    meter.innerHTML = "";
+    const pct = Math.max(0, Math.min(100, tp.step ? (tp.dist / tp.step * 100) : 0));
+    meter.append(
+      el("div",{class:"small muted"}, "Progress to next check: " + Math.round(tp.dist) + " / " + tp.step + " sq"),
+      el("div",{style:"height:9px;border-radius:5px;background:var(--line);overflow:hidden;margin:5px 0"},
+        el("div",{style:"height:100%;width:" + pct.toFixed(0) + "%;background:var(--accent,#6aa6ff);transition:width .2s"})),
+      el("div",{class:"small muted"}, "Total traveled: " + Math.round(tp.total) + " sq · " + tp.checks + " check" + (tp.checks===1?"":"s") + " rolled"));
+  };
+  setOnLabel(); refresh();
+  onBtn.onclick = ()=>{ tp.on = !tp.on; if(tp.on) tp.last = null; setOnLabel(); mapTravelSaveStore(); renderMap(); };
+
+  const step = el("input",{type:"number",min:1,value:tp.step,style:"width:74px"});
+  step.onchange = ()=>{ tp.step = Math.max(1, parseInt(step.value) || 20); step.value = tp.step; mapTravelSaveStore(); refresh(); renderMap(); };
+  const chance = el("input",{type:"number",min:0,max:100,value:tp.chance,style:"width:74px"});
+  chance.onchange = ()=>{ tp.chance = Math.max(0, Math.min(100, parseInt(chance.value) || 0)); chance.value = tp.chance; mapTravelSaveStore(); };
+  const auto = el("input",{type:"checkbox"}); auto.checked = tp.auto;
+  auto.onchange = ()=>{ tp.auto = auto.checked; mapTravelSaveStore(); };
+
+  const bump = el("input",{type:"number",min:1,value:tp.step,style:"width:74px"});
+  const addBtn = el("button",{class:"btn-secondary",onclick:()=>{ mapTravelAdvance(map, tp, Math.max(1, parseInt(bump.value) || 0)); refresh(); renderMap(); }}, "➕ Add");
+
+  body.append(
+    el("div",{class:"small muted",style:"margin-bottom:10px"},
+      "Counts how far your party tokens move across the board and rolls an encounter check every so many squares. "
+      + "One square = one metre on a scale map. It pauses while ⚔ Battle is on, so a fight never counts as travel. "
+      + "Narrating travel without moving the tokens? Use ➕ Add below."),
+    el("div",{class:"inline",style:"gap:10px;flex-wrap:wrap;margin-bottom:12px"}, onBtn),
+    el("div",{class:"inline",style:"gap:16px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px"},
+      el("label",{class:"field",style:"max-width:170px"}, el("span",{},"Check every (squares)"), step),
+      el("label",{class:"field",style:"max-width:170px"}, el("span",{},"Encounter chance (%)"), chance)),
+    el("label",{class:"inline",style:"gap:8px;cursor:pointer;margin:4px 0 2px"}, auto,
+      el("span",{class:"small"},"Auto-roll & drop a hidden encounter when a check fires (otherwise just alert me)")),
+    meter,
+    el("div",{class:"inline",style:"gap:10px;flex-wrap:wrap;align-items:flex-end"},
+      el("label",{class:"field",style:"max-width:150px"}, el("span",{},"Advance travel by"), bump), addBtn,
+      el("button",{class:"btn-secondary",onclick:()=>{ tp.dist = 0; tp.total = 0; tp.checks = 0; tp.ready = false; tp.last = null; mapTravelSaveStore(); refresh(); renderMap(); }}, "↺ Reset odometer"),
+      el("button",{class:"btn-primary",onclick:()=>{ closeModal(); openMapWild(map); }}, "\u{1F3B2} Roll Wild now")));
+
+  modal({ title:"\u{1F9ED} Travel pacer", bodyNode:body, footNodes:[el("button",{class:"btn-secondary",onclick:closeModal},"Close")] });
+}
+
 function openMapWild(map){
+  { const _t = mapTravelAll()[map.id]; if(_t && _t.ready){ _t.ready = false; mapTravelSaveStore(); } }
   const areas = ENC_AREAS.filter(inSiteRegion);
   if(!areas.length){ toast("No encounter tables" + (siteRegion ? " for this region yet" : "")); return; }
   let groups = partyGroups(map);
@@ -57041,7 +57503,8 @@ function openMapWild(map){
   const dist = el("input",{type:"number",min:0,max:30,value:7,style:"width:56px"});
   body.append(el("div",{class:"small muted",style:"margin-bottom:8px"},
     `Rolls the table, builds the encounter, and places it as one group ${"\u2248"}N squares from those players (from a random side).`
-    + (st.A ? ` Party: Pokémon Lv ${st.A}, ${st.P} player${st.P===1?"":"s"}.` : "")),
+    + (st.A ? ` Party: Pokémon Lv ${st.A}, ${st.P} player${st.P===1?"":"s"}.` : "")
+    + (st.buffCut ? ` (−${st.buffCut} outside-buff Lv excluded)` : "")),
     el("div",{class:"inline",style:"gap:12px;flex-wrap:wrap;margin-bottom:10px"},
       el("label",{class:"inline",style:"gap:6px"}, el("span",{class:"small"},"Squares away"), dist),
       el("label",{class:"inline",style:"gap:6px;cursor:pointer"}, hid, el("span",{class:"small"},"\u{1F648} Start hidden from players"))));
@@ -62631,13 +63094,21 @@ function openFoeFxApply(e){
   const map = currentMapForView() || activeMap();
   const all = map ? allyTargets({}, { foes:true }) : [];
   const list = all.filter(x => x.enemy).concat(all.filter(x => !x.enemy));
-  const pick = targetPicker(list, []);
+  /* a self effect (Swords Dance & co.) pre-ticks the user who rolled it, so the GM just confirms */
+  const selfFx = !!(f.P && f.P.self);
+  const preIds = selfFx
+    ? list.filter(x => x.obj && ((f.P.aid && x.obj.id === f.P.aid) || (!f.P.aid && e.who && ownerLabel(x.obj) === e.who))).map(x => x.id)
+    : [];
+  const pick = targetPicker(list, preIds);
   const body = el("div",{});
   body.append(el("div",{class:"small muted",style:"margin-bottom:6px"},
     `${e.by||"?"}${e.who && e.who!==e.by ? ` — ${e.who}` : ""} used ${f.name || e.label || "an effect"} at ${rollFeedTime(e.at)}.`));
   if(e.headline) body.append(el("div",{style:"font-weight:800;margin-bottom:4px"}, e.headline));
   (e.lines||[]).forEach(l => body.append(el("div",{class:"small muted"}, l)));
   if(f.done) body.append(el("div",{class:"small",style:"margin-top:6px;color:var(--good)"}, `✔ Already applied → ${f.done}`));
+  if(selfFx) body.append(el("div",{class:"small",style:"margin-top:6px;color:var(--accent);font-weight:600"},
+    preIds.length ? "⬆ Self effect — the user is ticked below. Confirm to apply it to them."
+                  : "⬆ Self effect — the user has no token on this map; tick them (or apply it by hand)."));
   body.append(el("div",{class:"small muted",style:"font-weight:700;margin:10px 0 4px"},
     f.single ? "Who does it land on? (one target)" : "Who does it land on?"));
   body.append(map ? pick.node : el("div",{class:"small",style:"color:var(--bad)"},
@@ -62781,6 +63252,10 @@ function tgtAutoTick(){
 function tgtEvasion(t){
   const ev = tokenEvasions(t); if(!ev) return null;
   const P = tgtPanel || {};
+  /* Vulnerable (and Asleep / Frozen / Tripped / Blinded / downed) targets apply no Evasion of any
+     sort against attacks (Core p.246) — the verdict uses 0 so a Tripped foe reads as the easy hit it is. */
+  const L = t && t.link ? tokenLinked(t) : null;
+  if(L && L.obj && isConsideredVulnerable(L.obj)) return { ev, use:0, from:"Vulnerable — no Evasion" };
   const own = P.kind === "status" ? null : (P.physical ? ev.phys : ev.spec);
   const spd = ev.spd || 0, use = own == null ? spd : Math.max(own || 0, spd);
   return { ev, use, from: own != null && (own || 0) >= spd ? (P.physical ? "Physical" : "Special") : "Speed" };
@@ -65250,6 +65725,7 @@ function renderMap(){
   }
   const map  = currentMapForView();
   if(cloud.isGM && map) mapGmView = map.id;
+  if(cloud.isGM && map) mapTravelSample(map, meta);
   /* The camera belongs to the viewer, not the map. When the GM pushes a different map, a player
      still carries the old map's pan/zoom, which can sit entirely off the new (differently sized)
      board — a black screen until they refresh. Re-frame whenever the map being shown changes. */
@@ -65379,6 +65855,8 @@ function renderMap(){
           title:"Track how far each token moves per round (diagonals cost 2)"},
           (typeof contestBattleLabel==="function" && contestBattleLabel(meta)) || (meta.battleOn?"⚔ Battle on":"⚔ Battle off")));
       if(meta.battleOn) bar.append(el("button",{class:"btn-secondary",onclick:()=>newRound(map),title:"Reset every token's movement for a new round"},"↺ New round"));
+      const _tp = mapTravelState(map);
+      if(_tp.on) bar.append(el("button",{class:"btn-secondary on" + (_tp.ready ? " travel-ready" : ""),onclick:()=>openMapTravel(map),title:"Travel pacer — party movement toward the next encounter check (tap to open; paused during ⚔ Battle)"},"🧭 " + Math.round(_tp.dist) + "/" + _tp.step + (_tp.ready ? " ❗" : " sq")));
       if(typeof contestToggleBtn==="function") bar.append(contestToggleBtn(map));   // 🎀 Contest Mode (contest.js)
       if(mapWalls(map).some(w=>w.gate)) bar.append(el("button",{class:"btn-secondary",onclick:()=>flipGates(map),
         title:"Open every shut gate and shut every open one (a statue switch)"}, "\u{1F6AA} Flip gates"));
@@ -65403,6 +65881,7 @@ function renderMap(){
       gs.addEventListener("change", async()=>{ map.gridSize=Math.max(12,Math.min(200,parseInt(gs.value)||32)); mapMetaSave(); renderMap(); });
       moreGroup("Scene",
         el("button",{class:"btn-secondary",onclick:()=>addMapImage(map)},"＋ Add image"),
+        mapTravelSceneBtn(map),
         mapImgEdit ? null : imgEditBtn,
         el("button",{class:"btn-secondary"+(map.gridOn?" on":""),onclick:()=>toggleGrid(map)}, map.gridOn?"▦ Grid on":"▦ Grid off"),
         el("label",{class:"field",style:"max-width:120px"}, el("span",{},"Cell px"), gs));
