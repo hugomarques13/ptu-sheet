@@ -32,16 +32,19 @@ const STAGE_KIND = {
   opera:  { icon:"\u{1F3BB}", style:"Sonic Move",  flourish:["charm","focus"] },
   play:   { icon:"\u{1F52E}", style:"comeback",    flourish:["charm","guile"] },
 };
+/* Act III is Medea's four HP bars: each bar that breaks opens the next Scene (stageOnApply), and if the challengers
+   stall the play moves on by itself (stageRoundTick: Scene II at round 4, III at round 6, IV at round 8). */
 const STAGE_SCENES = {
-  1: { name:"Corinth",              line:"Psychic Terrain" },
-  2: { name:"The Hall of Mirrors",  line:"Wonder Room — Defense and Special Defense swap" },
-  3: { name:"Time Unwinds",         line:"Trick Room — Initiative runs backwards" },
+  1: { name:"Corinth",                  line:"Psychic Terrain" },
+  2: { name:"The Hall of Mirrors",      line:"Wonder Room — Defense and Special Defense swap — and Hécate Mega Evolves" },
+  3: { name:"Time Unwinds",             line:"Trick Room — Initiative runs backwards" },
+  4: { name:"The Chariot of the Sun",   line:"Sunny — Fire +5, Water −5. Medea's last bar" },
 };
+const STAGE_SCENE_ROUNDS = { 2:4, 3:6, 4:8 };
 const STAGE_TWISTS = [
   { key:"topsy", label:"Malamar's Topsy-Turvy on the most-buffed challenger", role:"villain", move:"Topsy-Turvy" },
-  { key:"trick", label:"Trick Room early" },
-  { key:"mega",  label:"The Mega Evolution early" },
-  { key:"heal",  label:"Hatterene's Heal Pulse on Medea's lowest Pokémon", role:"healer", move:"Heal Pulse" },
+  { key:"next",  label:"The next Scene begins early" },
+  { key:"wish",  label:"Pythia's Wish on Medea or her lowest Pokémon", role:"healer", move:"Wish" },
 ];
 const STAGE_FLOURISH_DC = 16;
 const STAGE_OVATION_MAX = 10;
@@ -154,10 +157,17 @@ async function stageOnApply(x){
   }
   stageAppend({ k:"hit", side, aid:A ? stageAidOf(A) : "", who:A ? ownerLabel(A) : ((x.ctx && x.ctx.by) || ""),
     move:(x.ctx && x.ctx.move) || "", dealt, se, crit, comeback });
-  /* THE TRANSFORMATION SCENE: the star's first HP bar breaks → it Mega Evolves */
+  /* THE TRANSFORMATION SCENE: a boss star's first HP bar breaks → it Mega Evolves (Act III's star is not a boss any
+     more: Hécate transforms when Medea's first bar breaks, in stageScene 2) */
   for(const h of x.hits){
     const o = stageObjOf(h.t);
     if(o && o.stageRole === "star") await stageTryMega(o, h.t, run, "its first bar broke");
+    /* ACT III: every bar of the Director's breaks opens the next Scene (1 bar down → II, 2 → III, 3 → IV) */
+    if(o && o.stageRole === "director" && run.kind === "play" && isBoss(o)){
+      const b = o.boss, broken = Math.max(0, (b.actions || 1) - Math.max(0, b.curBar));
+      const to = Math.min(4, 1 + Math.min(broken, 3));
+      for(let n = 2; n <= to; n++) stageScene(run, n);
+    }
   }
 }
 function stageOnKO(o){
@@ -356,13 +366,29 @@ function stageScene(run, n){
       if(n === 1){ setMapTerrain(map, "psychic"); }
       if(n === 2){ if((map.terrains || []).length) setMapTerrain(map, ""); if(!(map.rooms || []).includes("wonder")) toggleMapRoom(map, "wonder"); }
       if(n === 3){ if((map.rooms || []).includes("wonder")) toggleMapRoom(map, "wonder"); if(!(map.rooms || []).includes("trick")) toggleMapRoom(map, "trick"); }
+      if(n === 4){ if((map.rooms || []).includes("trick")) toggleMapRoom(map, "trick"); setMapWeather(map, "sunny"); }
     }catch(e){ console.error("scene change", e); }
   }
   stageAppend({ k:"scene", scene:n, name:sc.name });
   toast(`\u{1F3AD} Scene ${n}: ${sc.name} — ${sc.line}`);
+  /* THE TRANSFORMATION SCENE: the star Mega Evolves as Scene II opens (a bar of Medea's, or the clock) */
+  if(n >= 2) stageMedeaMega(run, n);
+}
+/* Medea herself calls the Mega: the star if it still stands, else any other performer of hers that holds a stone
+   (Hécate down → Aeëtes). One Mega per play; Scenes III/IV retry if nobody could at II. */
+function stageMedeaMega(run, n){
+  if(stageHas(run, "mega")) return;
+  const cast = stageCast(run).flatMap(c => c.mons);
+  const cands = cast.filter(m => !m.down && megaFormsFor(m.p).length)
+    .sort((a, b) => (b.p.stageRole === "star") - (a.p.stageRole === "star") || (b.placed - a.placed));
+  const pick = cands[0]; if(!pick) return;
+  const why = pick.p.stageRole === "star" ? "Scene " + ["","I","II","III","IV"][n] + " — the Hall of Mirrors"
+    : "Medea turns to her next — the star has fallen";
+  stageTryMega(pick.p, pick.tok, run, why, true).catch(e => console.error(e));
 }
 function stageSceneNow(run){
-  const s = stageEvents(run).filter(e => e.k === "scene").sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+  /* newest first; two scenes opened in the same instant (several bars breaking in one blow) → the later Scene */
+  const s = stageEvents(run).filter(e => e.k === "scene").sort((a, b) => ((b.at || 0) - (a.at || 0)) || ((b.scene || 0) - (a.scene || 0)))[0];
   return s ? s.scene : 0;
 }
 /* the GM's client notices a new round however it arrived (its own ▶, or a player's) */
@@ -370,8 +396,10 @@ function stageRoundTick(run){
   if(!run || !isGM()) return;
   const n = stageRound() - (run.startRound || 1) + 1;
   if(run.kind === "play"){
-    if(n >= 3 && !stageHas(run, "scene", e => e.scene >= 2)) stageScene(run, 2);
-    if(n >= 5 && !stageHas(run, "scene", e => e.scene === 3)) stageScene(run, 3);
+    /* the play moves on without the challengers if they stall: each Scene in turn, never skipping one */
+    for(const k of [2, 3, 4]){
+      if(n >= STAGE_SCENE_ROUNDS[k] && !stageHas(run, "scene", e => e.scene >= k)) { stageScene(run, k); break; }
+    }
   }
 }
 
@@ -634,7 +662,7 @@ function stageDockNode(run, last){
     sec.append(el("div", { class:"sd-lbl" }, sn ? `Scene ${sn}: ${STAGE_SCENES[sn].name} — ${STAGE_SCENES[sn].line}` : "Scene: not set"));
     const tw = stageTwistsOpen(run);
     sec.append(el("div", { class:"small", style:"margin-top:4px" },
-      `Challengers have felled ${tw.k.gymDown} · Medea has felled ${tw.k.partyDown}`));
+      `Challengers have felled ${tw.k.gymDown} Pokémon · Medea has felled ${tw.k.partyDown}`));
     if(gm && tw.avail > 0 && tw.left.length){
       sec.append(el("div", { class:"sd-big", style:"margin-top:4px" }, `⚡ PLOT TWIST (${tw.avail})`));
       const row = el("div", { class:"sd-row" });
@@ -643,7 +671,7 @@ function stageDockNode(run, last){
     }
     if(gm){
       const row = el("div", { class:"sd-row", style:"margin-top:4px" });
-      [1, 2, 3].forEach(n => { if(!stageHas(run, "scene", e => e.scene === n)) row.append(stageBtn(`Scene ${n} now`, () => stageScene(run, n), STAGE_SCENES[n].line)); });
+      [1, 2, 3, 4].forEach(n => { if(!stageHas(run, "scene", e => e.scene === n)) row.append(stageBtn(`Scene ${n} now`, () => stageScene(run, n), STAGE_SCENES[n].line)); });
       if(row.childNodes.length) sec.append(row);
     }
     body.append(sec);
@@ -683,12 +711,7 @@ function stageDockNode(run, last){
 }
 function stageTwist(run, t){
   stageAppend({ k:"twist", key:t.key, label:t.label });
-  if(t.key === "trick"){ stageScene(run, 3); return; }
-  if(t.key === "mega"){
-    const star = stageByRole(run, "star")[0];
-    if(star) stageTryMega(star, stageTokenOf(star, run), run, "a Plot Twist", true);
-    return;
-  }
+  if(t.key === "next"){ stageScene(run, Math.min(4, stageSceneNow(run) + 1)); return; }
   const who = stageByRole(run, t.role).find(p => ownerHP(p) > 0 && stageTokenOf(p, run));
   if(who) stageOpenRoll(who, t.move);
   else toast(`${t.label}: that performer isn't on stage — play it by hand`);

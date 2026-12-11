@@ -630,66 +630,81 @@
    "levelup": [
     {
      "level": 1,
-     "name": "Feint",
+     "name": "Confuse Ray",
+     "type": "Ghost"
+    },
+    {
+     "level": 1,
+     "name": "Leer",
      "type": "Normal"
     },
     {
-     "level": 7,
+     "level": 1,
      "name": "Quick Attack",
      "type": "Normal"
     },
     {
-     "level": 13,
-     "name": "Taunt",
+     "level": 1,
+     "name": "Shadow Sneak",
+     "type": "Ghost"
+    },
+    {
+     "level": 10,
+     "name": "Knock Off",
      "type": "Dark"
     },
     {
-     "level": 16,
-     "name": "Bite",
-     "type": "Dark"
-    },
-    {
-     "level": 19,
-     "name": "Double Team",
-     "type": "Normal"
-    },
-    {
-     "level": 22,
-     "name": "Slash",
-     "type": "Normal"
-    },
-    {
-     "level": 25,
-     "name": "Swords Dance",
-     "type": "Normal"
-    },
-    {
-     "level": 29,
-     "name": "Night Slash",
-     "type": "Dark"
-    },
-    {
-     "level": 33,
+     "level": 15,
      "name": "Detect",
      "type": "Fighting"
     },
     {
-     "level": 37,
-     "name": "Psycho Cut",
-     "type": "Psychic"
+     "level": 20,
+     "name": "Swords Dance",
+     "type": "Normal"
     },
     {
-     "level": 45,
-     "name": "Sucker Punch",
+     "level": 23,
+     "name": "Slash",
+     "type": "Normal"
+    },
+    {
+     "level": 27,
+     "name": "Night Slash",
      "type": "Dark"
     },
     {
-     "level": 53,
+     "level": 32,
+     "name": "Double Team",
+     "type": "Normal"
+    },
+    {
+     "level": 36,
+     "name": "Taunt",
+     "type": "Dark"
+    },
+    {
+     "level": 40,
+     "name": "Shadow Claw",
+     "type": "Ghost"
+    },
+    {
+     "level": 43,
+     "name": "Focus Energy",
+     "type": "Normal"
+    },
+    {
+     "level": 46,
+     "name": "Air Slash",
+     "type": "Flying"
+    },
+    {
+     "level": 48,
      "name": "Future Sight",
      "type": "Psychic"
     },
     {
-     "level": 57,
+     "level": 54,
      "name": "Perish Song",
      "type": "Normal"
     }
@@ -109542,7 +109557,8 @@
     "Zen Headbutt"
    ]
   },
-  "order": 403
+  "order": 403,
+  "megaEvolution": "Type: Normal / Psychic Ability: Mesmerizer Stats: +2 Def, +3 Sp. Atk, +3 Sp. Def, +2 Speed"
  },
  {
   "name": "Meloetta Pirouette",
@@ -109823,7 +109839,8 @@
     "Zen Headbutt"
    ]
   },
-  "order": 404
+  "order": 404,
+  "megaEvolution": "Type: Normal / Fighting Ability: Perfect Dance Stats: +2 Atk, +3 Def, +2 Sp. Def, +3 Speed"
  },
  {
   "name": "Meowstic",
@@ -206072,6 +206089,7 @@
     "48 Round",
     "66 Payback",
     "68 Giga Impact",
+    "70 Aurora Veil",
     "77 Psych Up",
     "79 Frost Breath",
     "85 Dream Eater",
@@ -206085,6 +206103,7 @@
    "egg": [],
    "tutor": [
     "Aqua Tail",
+    "Aurora Veil",
     "Covet",
     "Foul Play",
     "Heal Bell",
@@ -206107,7 +206126,8 @@
   "diet": "Herbivore",
   "habitat": "Mountain, Tundra",
   "height": "3' 7\" / 1.1m (Medium)",
-  "order": 766
+  "order": 766,
+  "megaEvolution": "Type: Ice / Fairy Ability: Aurora Borealis Stats: +1 Atk, +3 Def, +2 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Diglett Alolan",
@@ -281883,7 +281903,8 @@
   "diet": "Nullivore",
   "habitat": "Forest, Desert, Mountain",
   "height": "5'3\" / 1.6m",
-  "order": 1103
+  "order": 1103,
+  "megaEvolution": "Type: Fire / Ghost Ability: Galloping Slash Stats: +4 Atk, +1 Def, +2 Sp. Atk, +1 Sp. Def, +2 Speed"
  },
  {
   "name": "Tadbulb",
@@ -328785,6 +328806,446 @@
   "height": "3' 3\" / 1m (Medium)",
   "order": 1312,
   "customArt": true
+ },
+ {
+  "name": "Mega Ninetales Alolan",
+  "baseStats": {
+   "hp": 7,
+   "atk": 8,
+   "def": 11,
+   "spatk": 10,
+   "spdef": 12,
+   "spd": 13
+  },
+  "types": [
+   "Ice",
+   "Fairy"
+  ],
+  "capabilities": {
+   "overland": 6,
+   "sky": 0,
+   "swim": 3,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 1,
+   "longJump": 2,
+   "power": 4,
+   "naturewalk": [
+    "Mountain",
+    "Tundra"
+   ],
+   "other": [
+    "Freezer",
+    "Tracker"
+   ]
+  },
+  "size": "Medium",
+  "weightClass": 2,
+  "eggGroups": [
+   "Field"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 3,
+    "mod": "+2"
+   },
+   "athletics": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 3,
+    "mod": "+2"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 5,
+    "mod": "+2"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "stealth": {
+    "dice": 4,
+    "mod": "+3"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "gender": "25% M / 75% F",
+  "diet": "Herbivore",
+  "habitat": "Mountain, Tundra",
+  "height": "3' 7\" / 1.1m (Medium)",
+  "order": 16107,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Ceruledge",
+  "baseStats": {
+   "hp": 8,
+   "atk": 17,
+   "def": 9,
+   "spatk": 8,
+   "spdef": 11,
+   "spd": 11
+  },
+  "types": [
+   "Fire",
+   "Ghost"
+  ],
+  "capabilities": {
+   "overland": 9,
+   "sky": 0,
+   "swim": 3,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 1,
+   "longJump": 1,
+   "power": 3,
+   "naturewalk": [],
+   "other": [
+    "Darkvision",
+    "Dead Silent",
+    "Firestarter",
+    "Glow",
+    "Heater"
+   ]
+  },
+  "size": "Medium",
+  "weightClass": 4,
+  "eggGroups": [
+   "Humanshape"
+  ],
+  "skills": {
+   "athletics": {
+    "dice": 3,
+    "mod": "+0"
+   },
+   "acrobatics": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 6,
+    "mod": "+3"
+   },
+   "stealth": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "focus": {
+    "dice": 4,
+    "mod": "+3"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "gender": "50% Male 50% Female",
+  "diet": "Nullivore",
+  "habitat": "Forest, Desert, Mountain",
+  "height": "5'3\" / 1.6m",
+  "order": 16108,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Meloetta Aria",
+  "baseStats": {
+   "hp": 10,
+   "atk": 8,
+   "def": 10,
+   "spatk": 16,
+   "spdef": 16,
+   "spd": 11
+  },
+  "types": [
+   "Normal",
+   "Psychic"
+  ],
+  "capabilities": {
+   "overland": 7,
+   "sky": 0,
+   "swim": 4,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 3,
+   "longJump": 3,
+   "power": 3,
+   "naturewalk": [],
+   "other": []
+  },
+  "size": "Small",
+  "weightClass": 1,
+  "eggGroups": [
+   "None"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "athletics": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 5,
+    "mod": "+2"
+   },
+   "stealth": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "order": 16109,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Meloetta Pirouette",
+  "baseStats": {
+   "hp": 10,
+   "atk": 15,
+   "def": 12,
+   "spatk": 8,
+   "spdef": 10,
+   "spd": 16
+  },
+  "types": [
+   "Normal",
+   "Fighting"
+  ],
+  "capabilities": {
+   "overland": 7,
+   "sky": 0,
+   "swim": 4,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 3,
+   "longJump": 3,
+   "power": 3,
+   "naturewalk": [],
+   "other": []
+  },
+  "size": "Small",
+  "weightClass": 1,
+  "eggGroups": [
+   "None"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 5,
+    "mod": "+2"
+   },
+   "athletics": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "stealth": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "order": 16110,
+  "customArt": true,
+  "hidden": true
  },
  {
   "name": "Mega Annihilape",

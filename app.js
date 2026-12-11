@@ -5216,6 +5216,9 @@ function isLazaro(){
     (isLazaroName(r.data?.name) || isLazaroName(r.owner_name)));   // or owns the Lázaro sheet
 }
 function canSeeMom(){ return isGM() || isLazaro(); }
+/* `hidden` species: "Mom?" is visible to the GM + Lázaro; every OTHER hidden species (the Megas the players
+   have not been shown yet) is GM-only. Used by the species picker and the Reference Pokédex. */
+function speciesHiddenFromMe(s){ return !!(s && s.hidden) && !(isMomSpecies(s.name) ? canSeeMom() : isGM()); }
 function isMomSpecies(n){ return String(n||"").trim().toLowerCase() === "mom?"; }
 /* Lazaro may read "Mom?"'s Dex entry, but not what it is going to become. For anyone but the GM the
    entry keeps the level-up ladder's LEVELS (so he can see WHEN the next Move lands) while blanking
@@ -8199,7 +8202,8 @@ function attachArtFallback(img, srcs, key){
    render with no Storage-bucket upload needed. Bundled art is same-origin, costs no egress, and
    still lets the bucket + DB URLs trail behind as fallbacks. Drop a file in and add its slug here. */
 const LOCAL_SPECIES_ART = new Set(["dracosaur","arctosaur","dunklevish","raptozolt","iron-mach",
-  "patrol-bot","security-bot","sentry-bot","enforcer","bulwark","arcjet","reboot"]);
+  "patrol-bot","security-bot","sentry-bot","enforcer","bulwark","arcjet","reboot",
+  "mega-ninetales-alolan","mega-ceruledge","mega-meloetta-aria","mega-meloetta-pirouette"]);
 function localSpeciesArt(name){
   const slug = slugify(name);
   return LOCAL_SPECIES_ART.has(slug) ? [`assets/species/${slug}.webp?v=1`] : [];
@@ -8791,7 +8795,7 @@ function breachesFromHit(fullHP, oldHP, newHP, dmgAmount){
    they only take an Injury from Massive Damage (≥half their full HP in one hit), never from
    crossing the ordinary 25/50/75% HP markers — the "loses half its HP bars" Injury is handled
    separately in bossSetTotalHP (it needs the post-cascade bar count, not a single hit's size). */
-function applyAutoInjury(owner, oldHP, newHP, step){
+function applyAutoInjury(owner, oldHP, newHP, step, noMassiveMove){
   if(!owner || newHP>=oldHP || isSwarm(owner)) return 0;
   if(owner.species!==undefined && isSoulless(owner)) return 0;   // Soulless (Shedinja) never gains Injuries
 
@@ -8801,7 +8805,7 @@ function applyAutoInjury(owner, oldHP, newHP, step){
   /* Flexible Form (Miasmic, Game of Throhs p.87): "You do not gain Injuries from taking Massive
      damage." Only that half — crossing an HP marker still injures them, and so does anything that
      hands out an Injury by name. */
-  const noMassive = isTrainerOwner(owner) && hasFeatureLoose(owner, "Flexible Form");
+  const noMassive = !!noMassiveMove || (isTrainerOwner(owner) && hasFeatureLoose(owner, "Flexible Form"));   // noMassiveMove: Pain Split / Perish Song "never cause Massive Damage"
   if(isBoss(owner)){
     const full = ownerFullHP(owner);
     if(full && dmg >= full*step && !noMassive){
@@ -9029,7 +9033,8 @@ function weaponIsMetal(w){ return !NON_METAL_WEAPON.test(`${(w&&w.name)||""} ${(
 /* THE HOLY CORPSE: Excalibur in the Right Arm swings "as if their weapon Skill were Master" */
 function weaponSkillRank(t, w){
   const base = weaponSkillRankBase(t, w);
-  return (isExcaliburWeapon(w) && hasCorpse(t, "rightArm")) ? Math.max(base, 6) : base;
+  if(w && hasCorpse(t, "rightArm")) return Math.max(base, isExcaliburWeapon(w) ? 6 : 4);   // the Sword Hand: any weapon Adept, Excalibur Master
+  return base;
 }
 function weaponSkillRankBase(t, w){
   const combat = rankNum(t && t.skills ? t.skills.combat : "");
@@ -15982,7 +15987,7 @@ function giftFreqText(g){
 /* …so resetUses knows which of a Trainer's "gift:" pips a Scene or a Day hands back */
 function giftFreqForName(name){
   const n = String(name||"").toLowerCase();
-  if(/^corpse-/.test(n)) return "Daily";           // THE HOLY CORPSE: every piece's pip (and the Head's questions)
+  if(/^corpse-/.test(n)) return "Daily";           // THE HOLY CORPSE: every piece's pip
   const cat = GIFT_CATALOG.find(x => String(x.name).toLowerCase() === n);
   if(cat) return giftFreqText(cat);
   const bl = (typeof BLESSINGS !== "undefined" && Array.isArray(BLESSINGS))
@@ -16144,8 +16149,8 @@ const BLESSINGS = [
     signer:{freq:"Free Action", text:"You may add +4 to this Skill Check or +2 to this Accuracy Roll."} },
   { rank:2, name:"Soul Mending", prereq:"Spirit Mending",
     note:"Messiah Trigger: A Trainer or Pokémon dies. · Signer Trigger: A Trainer or Pokémon is reduced below 0 HP.",
-    messiah:{freq:"Special — one use, plus one per Level 5/10/20/30/40 Milestone reached", text:"Your divine powers allow you to intervene, saving the Target's life. Used in combat as a Free Action Interrupt, they are set to 5 Injuries that heal at half the normal rate and to 50% HP; until the end of combat they have DR equal to their tick value and may not be healed. Used out of combat as an Extended Action, the Target is set to 5 Injuries and 1 HP."},
-    signer:{freq:"Free Action", text:"The Target receives no further Injuries after being reduced below 0 HP. If being Knocked Out alone would set them to 10 Injuries, they are instead set to 9 Injuries."} },
+    messiah:{freq:"10 uses — Extended Action", text:"Your divine powers allow you to intervene, saving the Target's life. They are set to 5 Injuries that will heal at half the normal rate, and 1 HP."},
+    signer:{freq:"Interrupt", text:"The Target receives no further Injuries after being reduced below 0 HP. If being Knocked Out alone would set them to 10 Injuries, they are instead set to 9 Injuries."} },
   { rank:3, name:"Blessed Resilience", prereq:"Blessed Power",
     messiah:{freq:"Static", text:"Choose two Types your Patron has Resistance or Immunity to. You gain Resistance to these Types."},
     signer:{freq:"Standard Action", text:"Choose a single Type your Patron has Resistance or Immunity to. You gain Resistance to this Type until the end of the Scene. You may choose a different Type each time you use Blessed Resilience."} },
@@ -17091,8 +17096,8 @@ const giftActionDef = g => GIFT_ACTIONS.find(d =>
                "Levelled" (effectiveCS → 0) on everyone within 5 m for 3 rounds, then the holder is
                Confused.
      head      💀 raises a fainted foe's Pokémon within 8 m as the holder's 🤝 ally at 25% HP until the
-               end of the Scene (a button, and offered on 💥 Apply); the holder is Heal Blocked. A
-               second Daily pip tracks asking a corpse three questions.
+               end of the Scene (a button, and offered on 💥 Apply); the holder is Heal Blocked. The
+               raised Pokémon is GM-run (o.corpseServant.gm), never handed to the holder.
      legs      ⏩ Borrowed Time: the GM's initiative jumps to the holder now (advanceInitiative's
                opts.to), ▶ returns to whoever was interrupted, and the holder's own slot is skipped
                once. The GM's initiative list carries a ⏩ beside every holder with a use left.
@@ -17108,7 +17113,8 @@ var CORPSE_PIECES = [
     power:"After any roll the holder can see is resolved: undo it and roll it again. That covers a crit, a miss, a capture, anything. The Eyes can also see where every other piece is, anywhere in the region.",
     cost:"The holder spends a moment living in the other timeline and loses their next Standard Action." },
   { key:"rightArm", name:"Right Arm", title:"the Sword Hand", icon:"\u{1F5E1}", freq:"Daily - Free Action",
-    power:"Excalibur stays wherever Jesus fell, stuck fast, and only the Right Arm can lift it. The holder wields it with his skill: Sacred Sword, Regal Challenge and the Swift Action Type change; Backswing and Triple Threat, as if their weapon Skill were Master; and every hit with Excalibur strips one Combat Stage of the holder's choice. Vorpal Strike (Daily, Free Action, after a hit, with or without the sword): one target hit becomes one step more vulnerable to all damage for a full round.",
+    power:"The hand never lets go of a weapon: any weapon the holder wields counts as at least Adept skill for its Weapon Moves and Struggle Attacks (never lowering a better Skill). Vorpal Strike (Daily, Free Action, after a hit, with or without a weapon): one target hit becomes one step more vulnerable to all damage for a full round.",
+    secret:"Excalibur stays wherever Jesus fell, stuck fast, and only the Right Arm can lift it. The holder wields it with his skill: Sacred Sword, Regal Challenge and the Swift Action Type change; Backswing and Triple Threat, as if their weapon Skill were Master; and every hit with Excalibur strips one Combat Stage of the holder's choice.",
     cost:"When the holder uses Vorpal Strike, they're also one step more vulnerable to all damage until the round ends." },
   { key:"leftArm", name:"Left Arm", title:"Destruction", icon:"✋", freq:"Daily - Standard Action",
     power:"Touch an adjacent creature (AC 2) and pick one: it loses its Resistances and Immunities until the end of the Scene; or one of its Abilities is switched off until the end of the Scene; or all its Combat Stages are wiped, including the ones from Legendary Auras.",
@@ -17123,7 +17129,7 @@ var CORPSE_PIECES = [
     power:"For 3 rounds, everything within 5m is either Inverted (Weaknesses and Resistances swap) or Levelled (all Combat Stages locked at zero), holder's choice. The Ears also hear every prayer said to Jesus or Arceus anywhere in the region.",
     cost:"When the 3 rounds end, the holder is Confused." },
   { key:"head", name:"Head", title:"Death", icon:"\u{1F480}", freq:"Daily - Swift Action",
-    power:"When a foe's Pokémon faints within 8m: the holder raises it as their own servant at 25% HP until the end of the Scene. Once a day, they can also ask a corpse three questions, and it answers with what it knew in life.",
+    power:"When a foe's Pokémon faints within 8m: it gets back up at 25% HP as an ally of the party until the end of the Scene. The GM controls it, not the holder.",
     cost:"The holder is Heal Blocked for the rest of that Scene. Jesus's mind is also still in the skull: he talks to the holder, sees what they see, and wants the rest of his body back." },
   { key:"legs", name:"Legs", title:"Borrowed Time", icon:"\u{1F9B5}", freq:"Daily - Free Action, Interrupt",
     power:"At any moment, even partway through an enemy's turn: the holder takes their next turn right now.",
@@ -17590,28 +17596,29 @@ function corpseHeadRaise(H, tg, me, persistH){
   o.statuses = (o.statuses || []).filter(k => k !== "knockedOut");
   o.currentHP = Math.max(1, Math.floor(mx / 4));
   /* the 🤝 ally flag only ever turns an ENCOUNTER creature to the party's side; a holder on the
-     enemy side raising a player's Pokémon has no flag to flip, so the table moves it by hand */
+     enemy side raising a player's Pokémon has no flag to flip, so the table moves it by hand.
+     The raised Pokémon is an ALLY but the GM runs it: no sheet is ever handed to the holder. */
   const hSide = me ? tokenSide(me) : "player";
   let flipped = false;
   if(tok && tok.link && ENEMY_LINKS.has(tok.link.kind) && hSide === "player" && !tok.ally){ tok.ally = true; flipped = true; }
-  o.corpseServant = { by: ownerLabel(H), tok: tok ? tok.id : null, flipped };
+  o.corpseServant = { by: ownerLabel(H), tok: tok ? tok.id : null, flipped, gm:true };
   addLock(H, { key:"golgotha", kind:"healblock", note:"Heal Blocked by the Head: no HP or Temporary HP from any source until the end of the Scene" },
     { name:"Golgotha", src:"corpse" });
   if(tok){ try{ commitTokenSource(tok, { ally:true }); }catch(e){} if(flipped && cloud.isGM) try{ mapTokensSave(); }catch(e){} }
   if(persistH) persistH();
   try{ queueAuraSweep(); }catch(e){}
   logRoll({ kind:"feature", label:"Death (the Head)", who:ownerLabel(H), headline:`\u{1F480} ${tg.name} rises`,
-    lines:[`${tg.name} serves ${ownerLabel(H)} at ${o.currentHP} HP until the end of the Scene`,
-           flipped ? "\u{1F91D} its token is on the holder's side now" : "move it to the holder's side by hand",
+    lines:[`${tg.name} fights beside the party at ${o.currentHP} HP until the end of the Scene, run by the GM`,
+           flipped ? "\u{1F91D} its token is on the party's side now" : "move it to the party's side by hand",
            `${ownerLabel(H)} is Heal Blocked for the rest of the Scene`] });
-  toast(`\u{1F480} ${tg.name} rises to serve ${ownerLabel(H)} (${o.currentHP} HP)${flipped ? "" : " — flip its side by hand"}. You're Heal Blocked.`);
+  toast(`\u{1F480} ${tg.name} rises as an ally (${o.currentHP} HP), GM-controlled${flipped ? "" : " — flip its side by hand"}. ${ownerLabel(H)} is Heal Blocked.`);
   return true;
 }
 function corpseHeadGo(t, rerender, saveFn){
   const { map, me, list } = corpseHeadCandidates(t);
   const body = el("div",{});
   body.append(el("div",{class:"small muted",style:"margin-bottom:8px"},
-    "Daily, Swift Action, when a foe's Pokémon faints within 8m: it rises as your servant at 25% HP until the end of the Scene, and you're Heal Blocked for the rest of it. "
+    "Daily, Swift Action, when a foe's Pokémon faints within 8m: it rises as an ally at 25% HP until the end of the Scene, run by the GM, and you're Heal Blocked for the rest of it. "
     + "The GM's \u{1F4A5} Apply also offers it the moment one falls."));
   if(!map) body.append(el("div",{class:"small"}, "Open the \u{1F5FA} Map first: this raises a fainted Pokémon off the board."));
   else if(!list.length) body.append(el("div",{class:"small"}, "No fainted foe's Pokémon within 8m."));
@@ -17705,11 +17712,11 @@ var CORPSE_ACTIONS = {
   torso:    { label:"\u{1F300} The Plates",       run:corpseTorsoGo },
 };
 /* what is happening right now because of this piece, under its button */
-function corpseRowExtras(t, key, gm, saveFn, rerender){
+function corpseRowExtras(t, key, gm, saveFn, rerender, g){
   const out = [];
   const line = (txt, color) => el("div",{class:"small",style:`margin-top:3px;color:var(--${color || "accent"});font-weight:700`}, txt);
   if(key === "rightArm"){
-    out.push(line("\u{1F5E1} Excalibur answers only to this arm: its Weapon Moves read you as Master, and on \u{1F4A5} Apply every hit with it strips a Combat Stage the GM picks."));
+    if(gm || (g && g.secretShown)) out.push(line("\u{1F5E1} Excalibur answers only to this arm: its Weapon Moves read you as Master, and on \u{1F4A5} Apply every hit with it strips a Combat Stage the GM picks."));
   } else if(key === "leftArm"){
     out.push(line(`✋ Every use gives you an Injury (you have ${t.injuries || 0}).`, "muted"));
   } else if(key === "heart"){
@@ -17725,11 +17732,6 @@ function corpseRowExtras(t, key, gm, saveFn, rerender){
       onclick:()=>corpseScalesEnd(t, rerender, saveFn)}, "⚖ End now"));
     out.push(wrap);
   } else if(key === "head"){
-    const row = el("div",{class:"small",style:"margin-top:3px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"},
-      el("b",{}, "\u{1F4AC} Ask a corpse three questions · Daily"));
-    const uc = usesControl(t, "gift", "corpse-head-ask", "Daily", rerender, saveFn);
-    if(uc) row.append(uc);
-    out.push(row);
     out.push(line("\u{1F480} The GM's \u{1F4A5} Apply offers this the moment a foe's Pokémon falls within 8m of your token."));
   } else if(key === "legs"){
     out.push(line("⏩ On the Map, the GM can also press ⏩ beside your name in the initiative list."));
@@ -17783,7 +17785,7 @@ function corpseApplyOffers(hits, out){
     if(hasCorpse(H, "head") && corpseUses(H, "head").left > 0){
       felled.filter(v => v.obj.species !== undefined && !isTrainerOwner(v.obj) && tokensAreFoes(tok, v.t) && tokenTileGap(tok, v.t) <= 8).forEach(v => {
         const b = el("button",{class:"btn-secondary",style:"padding:2px 8px;margin:3px 0"});
-        b.textContent = `\u{1F480} ${ownerLabel(H)}'s Golgotha — raise ${v.name} as their servant at 25% (they're Heal Blocked)`;
+        b.textContent = `\u{1F480} ${ownerLabel(H)}'s Golgotha — raise ${v.name} as a GM-run ally at 25% (they're Heal Blocked)`;
         b.onclick = () => {
           if(corpseHeadRaise(H, { obj:v.obj, tok:v.t, name:v.name }, tok, persistH)){
             b.disabled = true; b.textContent = `✔ ${v.name} rises (Golgotha)`; try{ renderMap(); }catch(e){}
@@ -17913,7 +17915,7 @@ function giftRow(t, g, i, gm, saveFn, rerender){
     if(ca) info.append(el("div",{style:"margin-top:5px"},
       el("button",{class:"btn-secondary",style:"padding:4px 10px",title:`${cDef.freq} \u2014 ${cDef.power}`,
         onclick:()=>ca.run(t, rerender, saveFn)}, ca.label + (left ? "" : " (used today)"))));
-    corpseRowExtras(t, cDef.key, gm, saveFn, rerender).forEach(n => info.append(n));
+    corpseRowExtras(t, cDef.key, gm, saveFn, rerender, g).forEach(n => info.append(n));
   }
   /* The Frequency line, and — new — the same use pips every Move, Ability and Feature carries.
      A Daily x3 Gift was previously a sentence of text with nowhere to tick it off, so the table
@@ -18000,6 +18002,18 @@ function giftRow(t, g, i, gm, saveFn, rerender){
     }
   } else if(cDef){
     info.append(el("div",{class:"muted small",style:"margin-top:3px"}, cDef.power));
+    /* a piece's `secret` paragraph (the Right Arm's Excalibur) is the GM's until they reveal it */
+    if(cDef.secret && (gm || g.secretShown)){
+      const sec = el("div",{class:"muted small",style:"margin-top:3px"}, cDef.secret);
+      if(gm){
+        sec.prepend(el("span",{class:"arcana-tag t-hidden",style:"margin-right:6px",
+          title:"the player doesn't see this paragraph until you reveal it"}, g.secretShown ? "\u{1F513} revealed" : "\u{1F512} GM only"));
+        sec.append(" ", el("button",{class:"btn-secondary",style:"padding:1px 8px",
+          onclick:()=>{ g.secretShown = g.secretShown ? undefined : true; saveFn(); rerender(); }},
+          g.secretShown ? "hide again" : "reveal to player"));
+      }
+      info.append(sec);
+    }
     info.append(el("div",{class:"small",style:"margin-top:3px"}, el("b",{},"Cost: "), cDef.cost));
   } else if(g.effect){
     info.append(el("div",{class:"muted small",style:"margin-top:3px"}, giftMaskPatron(g, g.effect)));
@@ -19393,7 +19407,7 @@ function monCard(p, opts={}){
 }
 function addPokemon(){
   // hidden species (e.g. "Mom?") only appear in the picker for the GM and Lázaro
-  const names = D.species.filter(s=>!(s.hidden && !canSeeMom())).map(s=>s.name);
+  const names = D.species.filter(s=>!speciesHiddenFromMe(s)).map(s=>s.name);
   openPicker("Choose a species", names, name=>{
     const p = newPokemon(name);
     const sp = getSpecies(name);
@@ -25914,7 +25928,7 @@ function ownerHPChange(o, n, opts){
   if(n < 0 && !opts.raw) next = tempSoakSay(o, old, next);
   next = Math.min(max, Math.round(next));
   o.currentHP = next;
-  if(n < 0) applyAutoInjury(o, old, next);
+  if(n < 0) applyAutoInjury(o, old, next, undefined, !!opts.noMassive);
   applyAutoKO(o, old, next);
   applyShieldsDown(o, next); applySchooling(o, next);
   usurpMirrorHP(o, old, next);
@@ -27062,6 +27076,7 @@ const ownerCoats = o => (o && Array.isArray(o.coats)) ? o.coats : [];
    \u{1F4A5} Apply on that creature is voided exactly like a Protect. */
 const ABILITY_SHIELDS = [
   { ab:"Parry",    note:"the next Melee hit instead misses" },
+  { ab:"Perfect Dance", note:"the next damaging hit instead misses" },
   { ab:"Dodge",    note:"the next damaging hit instead misses" },
   { ab:"Disguise", note:"the next damaging hit misses and has no effect; then +1 CS in a Stat of its choice (a picker appears under Pending)" },
 ];
@@ -27849,11 +27864,11 @@ const MOVE_FX_ROWS = {
   encore:       { icon:"\u{1F3B2}", verb:"Roll d6", single:true, fx:{ d6:["confused","confused","suppressed","suppressed","enraged","enraged"] }, intro:"1-2 Confused, 3-4 Suppressed, 5-6 Enraged — rolled per target." },
   healbell:     { icon:"\u{1F514}", verb:"Cure", anyone:true, fx:{ cureStatus:MV_PERSISTENT }, intro:"Everyone in the Burst is cured of every Persistent Status." },
   aromatherapy: { icon:"\u{1F33F}", verb:"Cure", anyone:true, fx:{ cureStatus:MV_PERSISTENT }, intro:"Allies in the Burst are cured of a status (all persistent ones here — re-add any you'd keep)." },
-  purify:       { icon:"✨", verb:"Purify", single:true, fx:{ cureAll:true }, intro:"The target is cured of every Permanent and Volatile status (you regain a Tick per status by hand)." },
-  psychup:      { icon:"\u{1F52E}", verb:"Copy", single:true, fx:{ copyCS:true }, intro:"The user's Combat Stages become the target's." },
+  purify:       { icon:"✨", verb:"Purify", anyone:true, single:true, fx:{ cureAll:true }, intro:"The target is cured of every Permanent and Volatile status (you regain a Tick per status by hand)." },
+  psychup:      { icon:"\u{1F52E}", verb:"Copy", anyone:true, single:true, fx:{ copyCS:true }, intro:"The user's Combat Stages become the target's." },
   spectralthief:{ icon:"\u{1F47B}", verb:"Steal", single:true, fx:{ stealCS:true }, intro:"Every Combat Stage on the target moves to the user (before damage)." },
-  powerswap:    { icon:"\u{1F503}", verb:"Swap", single:true, fx:{ swapCS:["atk","spatk"] }, intro:"The user and target trade Attack and Special Attack Combat Stages." },
-  guardswap:    { icon:"\u{1F503}", verb:"Swap", single:true, fx:{ swapCS:["def","spdef"] }, intro:"The user and target trade Defense and Special Defense Combat Stages." },
+  powerswap:    { icon:"\u{1F503}", verb:"Swap", anyone:true, single:true, fx:{ swapCS:["atk","spatk"] }, intro:"The user and target trade Attack and Special Attack Combat Stages." },
+  guardswap:    { icon:"\u{1F503}", verb:"Swap", anyone:true, single:true, fx:{ swapCS:["def","spdef"] }, intro:"The user and target trade Defense and Special Defense Combat Stages." },
   torchsong:    { icon:"\u{1F3B6}", verb:"Sing", anyone:true, single:true, fx:{ cs:[["spatk", 1]] }, intro:"The user or an ally within 3 m gains +1 Special Attack." },
   spicyextract: { icon:"\u{1F336}", verb:"Spice", anyone:true, single:true, chooseStat:["atk","spatk"], n:3, intro:"The user or an ally gains +3 in Attack or Special Attack (not the same choice twice in a Scene)." },
   flameburst:   { icon:"\u{1F4A5}", verb:"Burn them", anyone:true, fx:{ loseHP:5 }, intro:"Everyone cardinally adjacent to the target loses 5 HP." },
@@ -27863,11 +27878,11 @@ const MOVE_FX_ROWS = {
                     return was >= 3 ? "already at a Stockpiled count of 3" : `Stockpiled count ${n} \u2014 the +1 Defense / Sp.Def is the \u2B06 Apply card above (Spit Up and Swallow read the count)`; } },
   spitup:       { icon:"\u{1F4E6}", solo:true, label:"Spit Up: set the count to 0 and drop its Combat Stages", run:o => stockpileSpend(o) },
   swallow:      { icon:"\u{1F4E6}", solo:true, label:"Swallow: set the count to 0 and drop its Combat Stages", run:o => stockpileSpend(o) },
-  painsplit:    { icon:"\u{1F91D}", verb:"Split", single:true, fx:{ painSplit:true }, intro:"The user and the target each lose half their current Hit Points, then each gains half of the total that was lost (no Massive Damage, no Injury until it is all done)." },
-  switcheroo:   { icon:"\u{1F500}", verb:"Swap", single:true, fx:{ itemSwap:true }, intro:"The user and the target exchange held items." },
+  painsplit:    { icon:"\u{1F91D}", verb:"Split", anyone:true, single:true, fx:{ painSplit:true }, intro:"The user and the target each lose half their current Hit Points, then each gains half of the total that was lost (no Massive Damage, no Injury until it is all done)." },
+  switcheroo:   { icon:"\u{1F500}", verb:"Swap", anyone:true, single:true, fx:{ itemSwap:true }, intro:"The user and the target exchange held items." },
   /* Trick: "5, 2 Targets … Both targets lose their Held Item and gain the other target's Held Item. The user may target
      itself or willing allies". One pick = the user trades with it; two picks = those two trade with each other (runFoeFx). */
-  trick:        { icon:"\u{1F3A9}", verb:"Trick", fx:{ itemSwap:true, itemTrick:true }, intro:"Pick ONE target to trade Held Items with the user, or TWO (a willing ally and a foe) to trade theirs with each other, until the end of the Scene \u2014 End Scene hands every item back to its owner. A target holding nothing still takes the other's item, and a Flame or Toxic Orb starts working on its new holder at once." },
+  trick:        { icon:"\u{1F3A9}", verb:"Trick", anyone:true, fx:{ itemSwap:true, itemTrick:true }, intro:"Pick ONE target to trade Held Items with the user, or TWO (a willing ally and a foe) to trade theirs with each other, until the end of the Scene \u2014 End Scene hands every item back to its owner. A target holding nothing still takes the other's item, and a Flame or Toxic Orb starts working on its new holder at once." },
   /* Ally Switch: "The user chooses one willing ally within 6 meters; the target and the user switch places." */
   allyswitch:   { icon:"\u21C4", verb:"Switch places", anyone:true, single:true, fx:{ swapPlaces:true }, intro:"The user and one willing ally within 6 m swap places on the board. A Move aimed at either now lands on the other." },
   splash:       { icon:"\u{1F4A6}", solo:true, label:"+2 Evasion", run:o => { researchBuff(o, { key:"splash", name:"Splash", cat:"Move", dur:"until end of next turn", mods:{ eva:2 }, note:"+2 Evasion until the end of its next turn; the +1 Long / High Jump Jump is a Shift Action." }); return "+2 Evasion until the end of the next turn"; } },
@@ -28354,17 +28369,21 @@ function ohkoNode(actor, m){
     `\u2620 ${m.name} \u2014 one-hit knockout`));
   const inp = el("input", { type:"number", min:"1", max:"100", value:String(lvl), style:"width:76px" });
   const out = el("div", { class:"small", style:"margin-top:6px" });
+  const trainerCb = el("input", { type:"checkbox" });
   card.append(el("div", { class:"inline small", style:"gap:8px;align-items:center" },
     el("span", { class:"muted" }, "Target's Level:"), inp,
+    el("label", { class:"small", style:"display:flex;align-items:center;gap:4px" }, trainerCb, "Target is a Trainer (Level ×2)"),
     el("button", { class:"btn-secondary", style:"padding:4px 10px", onclick:() => {
-      const tl = Math.max(1, parseInt(inp.value, 10) || 1);
+      const baseTl = Math.max(1, parseInt(inp.value, 10) || 1);
+      /* House rule: a Trainer target counts as DOUBLE its Level against Execute moves. */
+      const tl = trainerCb.checked ? baseTl * 2 : baseTl;
       const need = 30 + lvl - tl;
       const roll = 1 + Math.floor(Math.random() * 100);
       out.innerHTML = "";
       out.append(el("div", { style:`font-size:22px;font-weight:800;color:var(--${roll <= need ? "bad" : "muted"})` },
         roll <= need ? `\u2620 ${roll} \u2264 ${need} \u2014 the target FAINTS` : `\u{1F3B2} ${roll} > ${need} \u2014 nothing happens`),
         el("div", { class:"small muted" },
-          `1d100 vs 30 + your Level ${lvl} \u2212 their Level ${tl} = ${need}. This roll may not be modified in any way.`));
+          `1d100 vs 30 + your Level ${lvl} \u2212 their Level ${tl}${trainerCb.checked ? ` (Trainer ${baseTl} ×2)` : ""} = ${need}. This roll may not be modified in any way.`));
     } }, "\u{1F3B2} Roll 1d100")));
   card.append(out);
   return card;
@@ -28864,15 +28883,16 @@ function sereneGraceThresholds(list, active){
 /* Stench / Ugly (Flinch), Poison Touch (Poison), Ragelope — "Flinches on 19+; if the Move already has a chance to,
    its Effect Range is widened by +2 instead". One helper: find the Move's own range for that status and
    widen it, else add the ability's own. */
-function statusRangeAbility(list, p, isDmg, isPhys){
+function statusRangeAbility(list, p, isDmg, isPhys, m){
   if(!isDmg) return list;
   const rules = [
     { ab:"Stench",            re:/flinch/i, n:19, w:2,  txt:"Stench — this Move Flinches the target on 19+." },
     { ab:"Stench [Errata]",   re:/flinch/i, n:18, w:3,  txt:"Stench [Errata] — this Move Flinches the target on 18+ (and the Flinched foe takes −2 Accuracy for a round)." },
     { ab:"Ugly",              re:/flinch/i, n:19, w:2,  txt:"Ugly — this Move Flinches the target on 19+." },
     { ab:"Poison Touch",      re:/poison/i, n:19, w:2,  txt:"Poison Touch — this Move Poisons the target on 19+." },
+    { ab:"Mesmerizer",          re:/infatuat/i, n:19, w:2, sonic:true, txt:"Mesmerizer \u2014 this Sonic Move Infatuates the target on 19+." },
     { ab:"Ragelope",          re:/enrage/i, n:18, w:0,  phys:true, txt:"Ragelope \u2014 on 18+ the user becomes Enraged (and gains +1 Speed Combat Stage; if it was already Enraged, +1 Attack Combat Stage instead)." },
-  ].filter(r => hasAbility(p, r.ab) && (!r.phys || isPhys));
+  ].filter(r => hasAbility(p, r.ab) && (!r.phys || isPhys) && (!r.sonic || (m && moveHasKeyword(m,"sonic"))));
   if(!rules.length) return list;
   let out = (list || []).slice();
   rules.forEach(r => {
@@ -28917,6 +28937,13 @@ function frostbiteThresholds(list, active){
    composes the same way. thresholds = effectThresholds(m.effect), needed for Sheer Force's
    "has a secondary effect" check. opts carries roll context the caller already computed:
    {stab, mtype, isPhys, isSpec}. */
+/* Galloping Slash: the user must have Shifted this far this turn. The Map's battle-mode tally (token.moved, in
+   squares = metres) is the source; off the Map the player ticks the box by hand. */
+const GALLOP_METERS = 4;
+function isMeleeMoveOf(m){ return !!m && (moveHasKeyword(m, "melee") || /^melee/i.test(String(m.range || ""))); }
+function gallopMoved(o){
+  try{ const tok = tokenForOwner(o); return tok && battleOn() ? (+tok.moved || 0) : null; }catch(e){ return null; }
+}
 function abilityDamageMods(p, m, baseDBVal, thresholds, opts={}){
   const mods = { db:0, flat:0, dice:[], why:[] };     // dice: extra dice strings rolled with the damage ("1d10")
   const mname = (m.name||"").toLowerCase();
@@ -29013,6 +29040,9 @@ function abilityDamageMods(p, m, baseDBVal, thresholds, opts={}){
   // Punk Rock: +2 DB on Sonic Moves
   if(hasAbility(p,"Punk Rock") && moveHasKeyword(m,"sonic")){
     mods.db += 2; mods.why.push("Punk Rock +2 DB (Sonic)"); }
+  // Galloping Slash (Mega Ceruledge): moved 4+ m this turn, then a Melee Move -> +2 DB (Slice also gains Pass)
+  if(opts.gallop && hasAbility(p,"Galloping Slash")){
+    mods.db += 2; mods.why.push("Galloping Slash +2 DB (moved " + GALLOP_METERS + "+ m)"); }
   // Sharpness (Bonus): +2 DB on Moves with the Slice keyword
   if(hasAbility(p,"Sharpness") && moveHasKeyword(m,"slice")){
     mods.db += 2; mods.why.push("Sharpness +2 DB (Slice)"); }
@@ -29542,7 +29572,7 @@ function strikeCountStage(e, body, draw){
       cur = null; confirmBtn.disabled = true; confirmBtn.textContent = "\u{1F4E8} Confirm the hits"; return;
     }
     cur = { hits:R.hits, nCrit:R.nCrit, marks: forced == null ? R.strikes.map(x => x.hit ? 1 : 0) : null,
-            tok: tok ? tok.id : "", name: tok && !tok.hideName ? (tokenHp(tok).name || "") : "" };
+            tok: tok ? tok.id : "", name: tok ? (tokenNameHidden(tok) ? tokenAlias(tok) : (tokenHp(tok).name || "")) : "" };
     sum.style.color = R.hits ? "var(--accent)" : "var(--bad)";
     sum.textContent = `\u2694 ${R.hits} of ${N} ${pb ? "rolls succeeded" : "hit"}${tok ? ` ${tokenHp(tok).name}` : ""}`
       + (forced != null ? " (set by hand)" : (tok && M.ac != null) ? ` \u2014 AC ${M.ac} + Evasion ${M.ignoreEva ? "0 (No Guard)" : eva}` : "")
@@ -30574,17 +30604,20 @@ function openMoveRoll(p, m, sp, opts={}){
      not be activated against it, and afterwards the user may Disengage up to 3 m as a Free Action.
      A once-per-Scene opt-in tracked on useKey("ability","Sharpness") — the passive +2 DB on Slice
      Moves is already in abilityDamageMods. */
+  const hasGallop = (isPhys || isSpec) && isMeleeMoveOf(m) && hasAbility(p, "Galloping Slash");
+  const gallopMv = hasGallop ? gallopMoved(p) : null;
+  const gallopOn = hasGallop && (opts.gallop != null ? !!opts.gallop : (gallopMv != null && gallopMv >= GALLOP_METERS));
   const hasSharpness = (isPhys || isSpec) && ownerHasAbility(p, "Sharpness") && moveHasKeyword(m, "slice");
   const sharpKey = useKey("ability", "Sharpness");
   const sharpOn = hasSharpness && !!opts.sharpness;
   const abilMods = abilityDamageMods(p, m, baseDB(), thresholds, {stab, abilStab:stab || (!noStab && abilityStabFor(p, mtype)),
-                                                                  mtype, isPhys, isSpec, fieryCrash:fcMode, analytic:analyticOn, vanguard:vanguardOn});
+                                                                  mtype, isPhys, isSpec, fieryCrash:fcMode, analytic:analyticOn, vanguard:vanguardOn, gallop:gallopOn});
   // Effect Ranges as this roll actually resolves them — Fiery Crash adds/widens Burn on a Dash Move
   // that ends up Fire-Typed. Kept separate from `thresholds` so its own rider can't feed Sheer Force.
   const noEffBuff = buffNoEff(p);       // Confide under Powerful Motivator: no Effect Ranges at all this round
   const rollThresholds = noEffBuff ? [] : buffEffectThresholds(sereneGraceThresholds(
     kingsRockThresholds(statusRangeAbility(frostbiteThresholds(fieryCrashThresholds(ancientHeritageThresholds(thresholds, p, m), !!fc && mtype==="Fire"),
-      hasAbility(p,"Frostbite") && mtype==="Ice" && (isPhys||isSpec)), p, isPhys||isSpec, isPhys), p, isPhys||isSpec),
+      hasAbility(p,"Frostbite") && mtype==="Ice" && (isPhys||isSpec)), p, isPhys||isSpec, isPhys, m), p, isPhys||isSpec),
     ownerHasAbility(p,"Serene Grace")), buffEffectRange(p) + heldEffectRangeBonus(p) + (/melee/i.test(String((m && m.range) || "")) ? 0 : statStratagemBonus(p).eff));
   const fiveStrike = isFiveStrike(m);
   /* Rock Head [Errata] / Run Up - ticked on the roll, read back when the damage is rolled */
@@ -30779,6 +30812,21 @@ function openMoveRoll(p, m, sp, opts={}){
     lbl.append(cb, el("div",{},
       el("div",{class:"small",style:"font-weight:700"}, `⚡ Vanguard — is the target lower in initiative and yet to act?`),
       el("div",{class:"small muted"}, note)));
+    card.append(lbl); body.append(card);
+  }
+  if(hasGallop){
+    const card = el("div",{class:"card",style:`background:var(--panel);border:1px solid ${gallopOn?"var(--accent)":"var(--line)"};margin:0 0 12px`});
+    const lbl = el("label",{style:"display:flex;gap:8px;align-items:flex-start;cursor:pointer"});
+    const cb = el("input",{type:"checkbox"}); cb.checked = gallopOn;
+    cb.addEventListener("change",()=>{ closeModal(); openMoveRoll(p, m, sp, Object.assign({}, opts, {gallop: cb.checked})); });
+    const note = gallopMv == null
+      ? "No battle-mode Map to read — tick this if the user Shifted at least " + GALLOP_METERS + " m this turn before the attack."
+      : gallopMv >= GALLOP_METERS
+        ? `Moved ${gallopMv} m this turn — +2 Damage Base applied for you.`
+        : `Moved only ${gallopMv} m this turn (needs ${GALLOP_METERS}). Tick it if the Map's tally is off.`;
+    lbl.append(cb, el("div",{},
+      el("div",{class:"small",style:"font-weight:700"}, `\u{1F40E} Galloping Slash \u2014 +2 Damage Base after a ${GALLOP_METERS} m run-up`),
+      el("div",{class:"small muted"}, note + (moveHasKeyword(m, "slice") ? " This is a Slice Move, so it also gains the Pass keyword." : ""))));
     card.append(lbl); body.append(card);
   }
   /* --- Sharpness (Scene) active: opt in before rolling to make this Slice Move ignore non-Speed
@@ -31462,7 +31510,11 @@ function openMoveRoll(p, m, sp, opts={}){
          a floating square every screen at the table sees. Not when the Frequency had nothing left to
          spend (the GM's \uD83D\uDD13 unlock waives that), so a mis-press can't conjure a free extra Reflect. */
       if(isBlessingMove(m) && (spent || p.unlocked || !freqTrackable(freqInfo(effFreq)))){
-        const n = blessingActivations(m.name);
+        const n = blessingActivations(m.name, p);
+        /* Aurora Veil "can only be used in Hailing Weather" - Aurora Borealis lifts that. A reminder, not a block: the
+           Weather lives on the Map and may simply not be set on it, so the GM's table call wins. */
+        if(isAuroraVeil(m) && !hasAbility(p, "Aurora Borealis") && (ownerWeather(p) || {}).key !== "hail")
+          toast("\u2744 Aurora Veil needs Hailing Weather \u2014 it isn't Hail here (GM: set the Weather, or let it stand)");
         if(isTailwindMove(m)) toast(layTailwind(p).msg);
         else if(tableLayBlessing(m.name, n, ownerLabel(p), null, blessingSideOf(p)))
           toast(`${blessingIcon(m.name)} ${m.name} is on the field \u2014 ${n} activation${n === 1 ? "" : "s"}`);
@@ -34052,7 +34104,7 @@ const FOE_FX = {
         if(!c) bits.push("(the user isn't on this board \u2014 split the Hit Points by hand)");
         else {
           const a = ownerHP(c), b = ownerHP(x.obj), la = Math.floor(a / 2), lb = Math.floor(b / 2), pool = Math.floor((la + lb) / 2);
-          ownerHPChange(c, pool - la, { raw:true }); ownerHPChange(x.obj, pool - lb, { raw:true });   // one net change each: no Injury until the whole effect has resolved, and the loss ignores Temp HP
+          ownerHPChange(c, pool - la, { raw:true, noMassive:true }); ownerHPChange(x.obj, pool - lb, { raw:true, noMassive:true });   // one net change each: no Injury until the whole effect has resolved, and the loss ignores Temp HP
           bits.push(`${ownerLabel(c)} ${a} \u2192 ${ownerHP(c)}, ${ownerLabel(x.obj)} ${b} \u2192 ${ownerHP(x.obj)}`);
         }
       }
@@ -34244,7 +34296,7 @@ function tickPerishCount(map, startingId){
     } else {
       removeBuff(o, b.id);
       out.push(`\u{1F480} ${ownerLabel(o)}: Perish Count 0 \u2014 its Hit Points are set to 0`);
-      setTokenHP(tok, Math.min(0, tokenHp(tok).cur)).then(() => { try{ commitTokenSource(tok); renderMap(); }catch(e){} });
+      setTokenHP(tok, Math.min(0, tokenHp(tok).cur), { noMassive:true }).then(() => { try{ commitTokenSource(tok); renderMap(); }catch(e){} });
     }
   }catch(e){ console.error("Perish Count", e); }
   return out;
@@ -41836,11 +41888,14 @@ const SAGE_BLESSINGS = [
   { move:"Safeguard",    bonus:"+1 Evasion",                  apply:o => researchBuff(o, { key:"sage-benediction", name:"Sage's Benediction (Safeguard)", cat:"Sage", dur:"this Scene", mods:{ eva:1 }, note:"+1 Evasion from a Sage's Benediction." }) },
   { move:"Lucky Chant",  bonus:"+1 Accuracy",                 apply:o => researchBuff(o, { key:"sage-benediction", name:"Sage's Benediction (Lucky Chant)", cat:"Sage", dur:"this Scene", mods:{ acc:1 }, note:"+1 Accuracy from a Sage's Benediction." }) },
 ];
-function blessingActivations(moveName){
+function blessingActivations(moveName, owner){
   const m = moveByName.get(String(moveName).toLowerCase());
   const hit = /activated\s+(\d+)\s+times/i.exec(String((m && m.effect) || ""));
-  return hit ? +hit[1] : 2;
+  /* Aurora Borealis (Mega Alolan Ninetales): "Aurora Veil may be activated 4 times instead of 2" - +2 on whatever
+     the book number is, so a future errata to the Move's own count still carries through. */
+  return (hit ? +hit[1] : 2) + (isAuroraVeil(moveName) && owner && hasAbility(owner, "Aurora Borealis") ? 2 : 0);
 }
+function isAuroraVeil(m){ return /^aurora veil$/i.test(String((m && typeof m === "object" ? m.name : m) || "").trim()); }
 function sageWardValue(t, o){ return Math.max(rankNum((t.skills||{}).occultEd) * 2, hpTick(ownerMaxHP(o) || 1)); }
 function openSageWard(t, rerender, persist, opts){
   opts = opts || {};
@@ -42501,6 +42556,14 @@ function encounterXPPerPlayer(enc, sig, players){
   const normalXP = Math.round(b.normal * sig);
   return { ...b, sig, players:pl, bossXP, normalXP, total: bossXP + normalXP,
            per: Math.round((bossXP + normalXP) / pl) };      // everything divides (house rule)
+}
+/* 🎭 the "Hidden name" box on an enemy's encounter card: what players see on the board and in the
+   initiative list instead of the real name ("Man in Suit"). Blank = no alias, name shown as usual. */
+function encAliasInput(obj, style){
+  const inp = el("input",{type:"text",value:obj.altName||"",placeholder:"🎭 Hidden name",maxlength:40,style,
+    title:"Players see this name instead of the real one (board name plate and initiative). Leave blank to show the real name. A token's own menu can still reveal it."});
+  inp.addEventListener("change",()=>{ const v = inp.value.trim(); if(v) obj.altName = v; else delete obj.altName; saveEnc(); renderEncounters(); });
+  return inp;
 }
 const encMonName = p => p.nickname || getSpecies(p.species)?.name || p.species || "Pokémon";
 
@@ -43234,12 +43297,13 @@ mons:[
     ] },
   { id:"psychicgym", name:"Psychic Gym", icon:"\u{1F3AD}", color:"#a23b72", unit:"act",
     party:35, players:3, perPlayer:2, arenaSize:24, noArena:true, hideTokens:false,
-    sumNote:" — three acts, each its own x3–4 fight and each harder than the last",
-    finalNote:"Base Experience Value still prices Delphox's three HP bars, its Mega Evolution and Sorcery at nothing. This is the hardest act on the night by a distance.",
+    sumNote:" — three acts, each its own fight and each harder than the last",
+    finalNote:"Base Experience Value counts Medea's four HP bars (her Level × 4) but nothing else she is: the Spellbook, the Scenes and Hécate's Mega Evolution cost nothing on paper. It is the hardest act on the night by a distance — judge it by the Sim in its notes.",
     brief:
       "\u{1F3AD} PSYCHIC GYM — MEDEA'S GRAND PERFORMANCE. Run it like this:\n"
       + "• The gym is a theatre and the badge is a show in three acts, played on the Theater map with the audience in\n"
-      + "  their seats. Each act is its own x3–4 fight and each is harder than the last: x3.2, x3.5, x3.8.\n"
+      + "  their seats. Each act is its own x3–4 fight and each is harder than the last: x3.2, x3.5, x3.5+ — the finale is one\n"
+      + "  four-turn Boss, which \u2696 Difficulty prices only by her Level × 4 bars, so judge it by the Sim in its notes.\n"
       + "• START AN ACT with \u{1F3AD} Start Act on its encounter card (Encounters tab). The \u{1F3AD} dock opens bottom-left on\n"
       + "  every screen; \u{1F4CD} Place the opening cast drops exactly the lineup in that act's notes onto the Map the\n"
       + "  players are looking at. From there the stage engine keeps the score and runs the act's gimmicks — each\n"
@@ -43422,96 +43486,99 @@ mons:[
                    { s:"Toxtricity-Amped", lv:50, nick:"Punk", abil:["Poison Point", "Punk Rock", "Prime Fury"], nature:"Modest", moves:["Overdrive", "Boomburst", "Discharge", "Toxic", "Screech"], tutor:["Hyper Voice"], stats:{hp:15, def:1, spatk:28, spdef:1, spd:15} },
                    { s:"Kommo-o", lv:50, nick:"Piatti", abil:["Soundproof", "Bulletproof", "Discipline"], nature:"Modest", moves:["Clanging Scales", "Dragon Claw", "Iron Defense", "Work Up", "Screech", "Dragon Tail"], stats:{hp:1, def:20, spatk:21, spdef:11, spd:7} } ] } ] },
       { name:"Act III · Medea", ring:0, sig:5, perFoe:2, stage:{act:3, kind:"play", show:"psychicgym"},
-        note:"\u{1F52E} MEDEA — the gym itself, staged as Medea's own tragedy, with Jason and the Nurse in the cast. She is a\n"
-             + "director, not a duellist: what she wants is a great show, and to her audience a great show is a bloody one.\n"
-             + "The hardest act.\n"
+        note:"\u{1F52E} MEDEA — the gym itself, staged as Medea's own tragedy. She does not stand behind her cast and direct any more:\n"
+             + "she is the best mage in the building, she knows it, and the play ends when she says so. The hardest act.\n"
              + "\n"
              + "\u{1F39F} THE LINEUP\n"
-             + "ON STAGE FROM ROUND 1 — 3 Trainers and 5 Pokémon:\n"
-             + "  · Medea, keeps ONE out — each of hers gets its own scene: Hécate (Delphox, 3 HP bars)\n"
-             + "  · Jason, keeps 2 out: Argo (Gallade), Vellón (Alakazam, holding a Flame Orb)\n"
-             + "  · The Nurse, keeps 2 out: Nodriza (Hatterene), Coro (Gothitelle)\n"
-             + "IN THE WINGS — steps on the turn after one of its Trainer's Pokémon falls:\n"
-             + "  · Medea's, one at a time, in this order: Aeëtes (Malamar), Pierrot (Mr. Rime), Pythia (Xatu)\n"
-             + "  · Glauce (Gardevoir), Jason's — when Argo or Vellón falls\n"
-             + "A knocked-out Trainer sends nobody — but Medea stands well back.\n"
+             + "ON STAGE FROM ROUND 1 — 1 Trainer and 2 Pokémon:\n"
+             + "  · Medea, a BOSS (Boss Template): 4 HP bars and 4 turns a round, spaced through the round. She keeps 2 out:\n"
+             + "    Hécate (Delphox, Delphoxite) and Aeëtes (Malamar, Malamarite)\n"
+             + "IN THE WINGS — steps on the turn after one of Medea's Pokémon falls, in this order:\n"
+             + "  · Pierrot (Mr. Rime) · Talos (Bronzong, holding a Flame Orb) · Pythia (Xatu)\n"
+             + "No one fights beside her. WIN: break Medea's fourth bar — the play ends the moment she falls and her cast stands down.\n"
+             + "The cast is there to keep the challengers off her, and she keeps them off herself.\n"
              + "\n"
              + "\u{1F916} THE STAGE ENGINE (press \u{1F3AD} Start Act III above, then \u{1F4CD} Place the opening cast in the \u{1F3AD} dock)\n"
-             + "  Runs itself: the scene changes (Psychic Terrain at the curtain, Wonder Room at the top of round 3, Trick\n"
-             + "  Room at the top of round 5) · the knockout tally and the ⚡ Plot Twist buttons · Hécate's Mega Evolution the\n"
-             + "  moment its first bar breaks · the reserves · Ovation and the \u{1F339} Standing Ovation · the four \u{1F573} trapdoors\n"
-             + "  coming out of hiding when the act starts. On the sheet: Trick with one or two targets (the items stay\n"
-             + "  swapped until the end of the Scene — the Curtain hands them back), Ally Switch swapping the tokens, Magic\n"
-             + "  Bounce reflecting a hostile Status Move (Nodriza, Pythia), Mirror Coat's ↩ button, the Flame Orb burning\n"
-             + "  whoever ends up holding it. Hécate's Fox Fire has a \u{1F3EE} button that drops its three wisps beside it; tap a\n"
-             + "  wisp to spend it on an Ember. Tap a trapdoor to send whoever stands on it up through another one.\n"
-             + "  By hand: Probability Control's rerolls, Reality Bender, Shadow Tag's pin.\n"
+             + "  Runs itself: the FOUR SCENES, each one opening the moment a bar of Medea's breaks — I Corinth (Psychic Terrain,\n"
+             + "  at the curtain) · II The Hall of Mirrors (bar 1: Wonder Room, and Hécate's Mega Evolution) · III Time Unwinds\n"
+             + "  (bar 2: Trick Room) · IV The Chariot of the Sun (bar 3: Sunny, her last bar). If the challengers stall, the play\n"
+             + "  moves on without them: Scene II at round 4, III at round 6, IV at round 8. Also: the knockout tally and the\n"
+             + "  ⚡ Plot Twist buttons · the reserves · Ovation and the \u{1F339} Standing Ovation · the four \u{1F573} trapdoors coming out\n"
+             + "  of hiding when the act starts. On the sheet: Trick with one or two targets (the items stay swapped until the end\n"
+             + "  of the Scene — the Curtain hands them back), Ally Switch swapping the tokens, Magic Bounce reflecting a hostile\n"
+             + "  Status Move (Pythia), Mirror Coat's ↩ button, the Flame Orb burning whoever ends up holding it. Hécate's Fox\n"
+             + "  Fire has a \u{1F3EE} button that drops its three wisps beside it; tap a wisp to spend it on an Ember. Tap a trapdoor\n"
+             + "  to send whoever stands on it up through another one.\n"
+             + "  By hand: Medea's Interrupts (Teleport, Ally Switch), Probability Control's rerolls, Reality Bender, Shadow Tag-style\n"
+             + "  pins, the Script below.\n"
              + "\n"
              + "\u{1F4DC} THE RULES\n"
-             + "• THE POISONED GIFT. Vellón holds a Flame Orb (its Magic Guard ignores the Burn). Medea's Trick picking\n"
-             + "  Vellón AND a challenger trades their items until the end of the Scene: the challenger's Pokémon catches\n"
-             + "  fire the moment it holds it, and the Burn stays after the Orb goes home.\n"
-             + "  It is how Medea killed Glauce in the play — so of course she does it to the challengers.\n"
+             + "• SHE IS THE BOSS. Four turns a round, one Spell each, rolled from her own card (Sp. Atk 33). Every bar that breaks\n"
+             + "  Staggers her and opens the next Scene. EOT Moves can be used again on a later turn of the same round if she spaces\n"
+             + "  them a turn apart (Running the Game p.487).\n"
+             + "• HER SPELLBOOK — a great mage plays it in this order, not all at once:\n"
+             + "    Every Scene: Psyshock (At-Will, DB 8, hits Defense) · Psychic (EOT, DB 9, Push) · Psystrike (EOT, DB 10) ·\n"
+             + "      Hex (EOT, DB 7, doubled against a Status) · Mystical Fire (EOT, DB 7, −1 Sp. Atk) · Calm Mind (EOT) · Heal Block (EOT)\n"
+             + "    Control, once each a Scene (it is the whole play): Hypnosis ×2 · Imprison ×2 · Trick · Reflect · Light Screen ·\n"
+             + "      Teleport and Ally Switch, both Interrupts\n"
+             + "    From Scene II: Heat Wave (Close Blast 3, ×2) · Future Sight (×2).  From Scene III: Psycho Boost (DB 14, once, −2 Sp. Atk after).\n"
+             + "    Scene IV only: Prismatic Laser (Line 8, DB 16, Daily ×2) — she is Exhausted after each.\n"
+             + "• HOW SHE PLAYS IT. Round 1 is control, not damage: Hypnosis on the hardest hitter, Reflect and Light Screen over her\n"
+             + "  cast, Calm Mind while nobody is near her. Then she wears them down: Hex into anything Burned or Asleep, Psyshock\n"
+             + "  at whatever hides behind Defense, Imprison on a Pokémon whose best Moves she knows. She never wastes a Spell on\n"
+             + "  a Trainer unless the Script names one. When something big is about to land on her she Ally Switches with Hécate or\n"
+             + "  Aeëtes (the token swaps, the Pokémon eats the hit) or Teleports behind a trapdoor.\n"
+             + "• THE POISONED GIFT. Talos holds a Flame Orb (its Magic Guard ignores the Burn). Medea's Trick picking Talos AND\n"
+             + "  a challenger trades their items until the end of the Scene: the challenger's Pokémon catches fire the moment it\n"
+             + "  holds it, and the Burn stays after the Orb goes home. It is how she killed Glauce in the play — of course she\n"
+             + "  does it to the challengers.\n"
              + "• THE STAGE IS A PSYCHIC GYM. Four \u{1F573} TRAPDOORS are marked on the Theater stage (two upstage, two downstage,\n"
              + "  hidden until Act III starts): end a move on one and, as a Swift Action, sink through it and come up out of\n"
-             + "  any other. Her cast use them freely.\n"
-             + "• THE SCRIPT (roleplay it — the engine doesn't prompt for it). At the top of every round Medea reads the next\n"
-             + "  line aloud: who dies next (\"Next, the faithless hero burns!\"). Everything she has goes at that target that\n"
-             + "  round. Telling them is the point.\n"
-             + "• HOW SHE DIRECTS. A knockout is the best scene there is: her cast take every finishing blow they're offered.\n"
-             + "  Decisive Director (+/-10 Initiative) lines her cast up to strike back to back.\n"
-             + "• PLOT TWISTS. For every two knockouts the challengers get ahead of her, she cuts in — each once: Topsy-\n"
-             + "  Turvy on the most-buffed challenger · Trick Room early · the Mega Evolution early · Nodriza's Heal Pulse on\n"
-             + "  her lowest Pokémon.\n"
-             + "• THE TRANSFORMATION SCENE. When Hécate's first HP bar breaks it Mega Evolves (it holds the Delphoxite):\n"
-             + "  Levitate and +5 Sp. Atk, with Sorcery already on top.\n"
-             + "• Aeëtes has Contrary: Superpower RAISES its Attack and Defense. Coro's Shadow Tag pins one challenger for\n"
-             + "  5 turns. Pierrot's Teeter Dance confuses everything next to it, and its Mirror Coat sends a special hit\n"
-             + "  back double.\n"
-             + "• WIN: knock out every one of her performers. No mercy in the building: a STANDING OVATION no longer ends\n"
-             + "  the play — it only pays the house's full prize money at the Curtain.\n"
-             + "⚗ SIM (damage only, against the live sheets at full HP, 2026-11-12): the challengers win about 51% with\n"
-             + "  Hécate un-Mega'd and about 47% if it were Mega from round 1, losing about 15 of their 18 Pokémon. It\n"
-             + "  can't see the Script, the Plot Twists, Hypnosis or the Nurse's potions, so it plays harder still.\n"
-             + "  Softer: the Nurse one at a time (Sim ~62%). Never: Medea with two out (Sim ~6%, a wipe).",
+             + "  any other. Her cast use them freely — and so does she.\n"
+             + "• THE SCRIPT (roleplay it — the engine doesn't prompt for it). At the top of every round Medea reads the next line\n"
+             + "  aloud and names ONE challenger: Next, the faithless hero burns! Everything on her side hits that challenger for\n"
+             + "  +5 damage this round, and it cannot be recalled or swapped out — the Script has no understudies. If she names a\n"
+             + "  Trainer, her Spells go for the person this round. Telling them is the point.\n"
+             + "• PLOT TWISTS. For every two knockouts the challengers get ahead of her, she cuts in — each once: Topsy-Turvy on\n"
+             + "  the most-buffed challenger · the next Scene begins early · Pythia's Wish on Medea or her lowest Pokémon.\n"
+             + "• THE TRANSFORMATION SCENE. When her first bar breaks (Scene II) Medea Mega Evolves one of her Pokémon (Hécate, Delphoxite):\n"
+             + "  Levitate and +5 Sp. Atk, with Sorcery already on top. If Hécate has fallen she turns to Aeëtes (Malamarite) instead.\n"
+             + "• SCENE IV, THE CHARIOT OF THE SUN. Her last bar, and the sky is hers: Sunny — Fire Moves +5 damage (Mystical\n"
+             + "  Fire, Heat Wave, Flamethrower), Water −5 — and the Prismatic Laser comes out of the book.\n"
+             + "• Aeëtes has Contrary: Superpower RAISES its Attack and Defense. Talos is the slowest thing in the building, so\n"
+             + "  Trick Room (Scene III) puts it first — and Gyro Ball hits harder the faster its target is. Pierrot's Teeter Dance\n"
+             + "  confuses everything next to it, and its Mirror Coat sends a special hit back double. Pythia's Magic Bounce\n"
+             + "  reflects the first Status Move aimed at her cast.\n"
+             + "• No mercy in the building: a STANDING OVATION no longer ends the play — it only pays the house's full prize\n"
+             + "  money at the Curtain.\n"
+             + "⚗ SIM (damage only, against the live sheets at full HP, 2026-12-10): the challengers win about 40%, losing about 14\n"
+             + "  of their 18 Pokémon over about 8 rounds — about 30–35% if they chew through the cast first or answer the biggest\n"
+             + "  threat, about 53% if they go for the best matchup. It sees Medea's damage (about 900 a fight, far the most on the\n"
+             + "  stage) but none of her control (Hypnosis, Imprison, Reflect, Trick), the Scenes, the Script or the Plot Twists, so it\n"
+             + "  plays harder than that; it also ignores Lázaro's healing and Madeline's buffs, so it plays softer. HP bars are the\n"
+             + "  dial: three bars is Sim ~90% (a walkover), and Medea with three Pokémon out is Sim ~20%.",
         trainers:[
-          { name:"Medea", level:55, gender:"Female", classes:["Type Ace", "Warper", "Coordinator"], chosenType:"Psychic", out:1, role:"director",
+          { name:"Medea", level:58, gender:"Female", classes:["Type Ace", "Warper", "Arcanist"], chosenType:"Psychic", out:2, role:"director", boss:4,
+            gifts:["Nomad (Palkia)", "Space Distortion (Palkia)"], elemConnType:"Psychic", soulBond:true,
+            weapons:[{ name:"Staff of Colchis", category:"Long Range", range:"12m (min 4m)", dbMod:1, acMod:1, twoHanded:true, arcane:true, weaponMoveAdept:"Resonance Beam", weaponMoveMaster:"Arcane Storm", notes:"Her Soul-Bound arcane staff — Psychic, Occult Master: +3 Damage Base and +3 Effect Range." }],
             avatar:"https://xbdxfruzkddhuesrwcvc.supabase.co/storage/v1/object/public/images/poketicia/avatar/mw817q19yuu9p.png", avatarFocus:{x:57, y:21, z:210},
-            stats:{hp:15, atk:2, def:11, spatk:11, spdef:13, spd:12},
-            skills:{charm:"Master", guile:"Master", focus:"Expert", intuition:"Expert", command:"Expert", perception:"Adept", occultEd:"Adept", acrobatics:"Novice"},
+            stats:{hp:13, atk:0, def:8, spatk:28, spdef:10, spd:8},
+            skills:{charm:"Master", guile:"Master", focus:"Master", occultEd:"Master", intuition:"Expert", command:"Expert", perception:"Adept", acrobatics:"Novice"},
             edges:["Elemental Connection"],
-            features:["Type Ace", "Psionic Sponge", "Mindbreak", "Psychic Resonance", "Warper", "Space Distortion", "Warping Ground", "Reality Bender", "Coordinator", "Decisive Director", "Nuanced Performance"],
-            moves:["Teleport", "Ally Switch", "Gravity", "Trick"],
-            notes:"The Director. Type Ace (Psychic) / Warper / Coordinator. Decisive Director (Standard): any Pokemon's\n"
-                + "Initiative +/-10. Probability Control (Warper): a reroll of any roll — she spends it to keep the Script\n"
-                + "true. Reality Bender (Daily). Trainer Moves: Teleport and Ally Switch (Space Distortion), Gravity and\n"
-                + "Trick (Warping Ground). Psionic Sponge, Mindbreak and Psychic Resonance on her Pokemon. Delphox holds\n"
-                + "the Delphoxite. Script, scene changes and Plot Twists are in the encounter notes.",
-            mons:[ { s:"Delphox", lv:56, nick:"Hécate", abil:["Forewarn", "Sorcery", "Fox Fire"], nature:"Modest", moves:["Mystical Fire", "Psyshock", "Flamethrower", "Psychic"], tutor:["Heat Wave", "Future Sight"], stats:{hp:7, def:5, spatk:24, spdef:6, spd:24}, held:"Delphoxite", typeAce:{ability:"Type Strategist", type:"Psychic"}, boss:3, role:"star" },
-                   { s:"Malamar", lv:55, nick:"Aeëtes", abil:["Infiltrator", "Hypnotic", "Contrary"], nature:"Adamant", moves:["Topsy-Turvy", "Hypnosis", "Foul Play", "Psycho Cut", "Night Slash", "Superpower"], stats:{hp:17, atk:22, def:13, spdef:9, spd:4}, role:"villain" },
+            features:["Type Ace", "Psionic Sponge", "Mindbreak", "Psychic Resonance", "Warper", "Space Distortion", "Warping Ground", "Reality Bender", "Arcane Training", "Arcanist", "Metamagic", "Authentic Thaumaturgy", "Recoup Energy"],
+            moves:["Psyshock", "Psychic", "Psystrike", "Hex", "Mystical Fire", "Heat Wave", "Future Sight", "Psycho Boost", "Prismatic Laser", "Calm Mind", "Heal Block", "Hypnosis", "Imprison", "Trick", "Reflect", "Light Screen", "Teleport", "Ally Switch"],
+            notes:"The Sorceress of Colchis. Boss Template: four HP bars, four turns a round — each bar is a Scene of the play, so the\n"
+                + "boss card is the clock of the fight. Type Ace (Psychic) / Warper / Arcanist. Palkia's Gifts Nomad (Transporter: Teleport) and Space Distortion (Daily Standard: swap up to three creatures within 10m). Soul-Bound to the Staff of Colchis (+3 DB/ER, Resonance Beam and Arcane Storm) and Power Manipulations on her Spells (Metamagic: Rank 1 for 1 AP; Authentic Thaumaturgy: Rank 2, Scene x2; Recoup Energy: a missed Spell keeps its use). Her Spells are Trainer Moves rolled from\n"
+                + "this card (Special: they add her Sp. Atk 33); the Spellbook, who unlocks what and when is in the encounter notes.\n"
+                + "Probability Control (Warper): a reroll of any roll — she spends it to\n"
+                + "keep the Script true. Reality Bender (Daily). Teleport and Ally Switch are her Interrupts. Psionic Sponge, Mindbreak and\n"
+                + "Psychic Resonance run on her Pokemon. Hécate holds the Delphoxite and Aeëtes the Malamarite (one Mega per play). Script, scene changes and Plot Twists are in the\n"
+                + "encounter notes.",
+            mons:[ { s:"Delphox", lv:56, nick:"Hécate", abil:["Forewarn", "Sorcery", "Fox Fire"], nature:"Modest", moves:["Mystical Fire", "Psyshock", "Flamethrower", "Psychic"], tutor:["Heat Wave", "Future Sight"], stats:{hp:7, def:5, spatk:24, spdef:6, spd:24}, held:"Delphoxite", typeAce:{ability:"Type Strategist", type:"Psychic"}, role:"star" },
+                   { s:"Malamar", lv:55, nick:"Aeëtes", abil:["Infiltrator", "Hypnotic", "Contrary"], nature:"Adamant", moves:["Topsy-Turvy", "Hypnosis", "Foul Play", "Psycho Cut", "Night Slash", "Superpower"], held:"Malamarite", stats:{hp:17, atk:22, def:13, spdef:9, spd:4}, role:"villain" },
                    { s:"Mr. Rime", lv:55, nick:"Pierrot", abil:["Filter", "Ice Shield", "Screen Cleaner"], nature:"Modest", moves:["Freeze-Dry", "Psychic", "Mirror Coat", "Ally Switch", "Teeter Dance"], tutor:["Encore"], stats:{hp:15, def:9, spatk:22, spdef:14, spd:5} },
-                   { s:"Xatu", lv:55, nick:"Pythia", abil:["Synchronize", "Probability Control", "Magic Bounce"], nature:"Timid", moves:["Psychic", "Future Sight", "Air Slash", "Confuse Ray", "Wish", "Psycho Shift"], stats:{hp:9, def:5, spatk:23, spdef:5, spd:23} } ] },
-          { name:"Jason, the Leading Man", level:52, gender:"Male", classes:["Commander"], out:2,
-            avatar:"https://play.pokemonshowdown.com/sprites/trainers/acetrainer.png", avatarFocus:{x:50, y:28, z:160},
-            stats:{hp:14, atk:9, def:11, spatk:4, spdef:11, spd:12},
-            skills:{command:"Master", charm:"Expert", combat:"Adept", athletics:"Adept", intimidate:"Adept"},
-            features:["Commander", "Leadership", "Mobilize", "Tip the Scales"],
-            notes:"The faithless hero of the play — and Medea's Script loves to name him as the one who survives, so the\n"
-                + "challengers have to come through his Gallade, then his bride Glauce. Commander: Orders, which Leadership lets him give to any\n"
-                + "ally on Medea's side; Tip the Scales spreads an At-Will Order to every ally within 10 m.",
-            mons:[ { s:"Gallade", lv:53, nick:"Argo", abil:["Sharpness", "Justified", "Vanguard"], nature:"Adamant", moves:["Psycho Cut", "Swords Dance", "Feint", "False Swipe"], tutor:["Close Combat", "Leaf Blade"], stats:{hp:10, atk:27, def:10, spdef:6, spd:10} },
-                   { s:"Alakazam", lv:53, nick:"Vellón", abil:["Inner Focus", "Magic Guard", "Life Force"], nature:"Timid", moves:["Psychic", "Future Sight", "Trick", "Recover", "Reflect", "Ally Switch"], stats:{hp:8, def:4, spatk:23, spdef:5, spd:23}, held:"Flame Orb" },
-                   { s:"Gardevoir", lv:53, nick:"Glauce", abil:["Synchronize", "Forewarn", "Trace"], nature:"Modest", moves:["Psychic", "Future Sight", "Hypnosis", "Dream Eater", "Calm Mind"], tutor:["Moonblast"], stats:{hp:8, def:8, spatk:24, spdef:16, spd:7} } ] },
-          { name:"The Nurse", level:52, gender:"Female", classes:["Medic"], out:2,
-            avatar:"https://play.pokemonshowdown.com/sprites/trainers/nurse.png", avatarFocus:{x:50, y:28, z:160},
-            stats:{hp:15, atk:2, def:12, spatk:7, spdef:12, spd:13},
-            skills:{medicineEd:"Master", focus:"Expert", intuition:"Adept", charm:"Adept"},
-            features:["Medic", "Front Line Healer", "Medical Techniques [Medic]", "I'm A Doctor Rank 1"],
-            notes:"Medea's confidante, and the one keeping the cast standing. Medic: her Restoratives come with a Tick of\n"
-                + "Hit Points on top (Medical Techniques) and +5 DR for her while she works (Front Line Healer). She carries\n"
-                + "3 Super Potions and a Revive — for Medea's Pokemon, never the challengers'.",
-            mons:[ { s:"Hatterene", lv:53, nick:"Nodriza", abil:["Cruelty", "Healer", "Magic Bounce"], nature:"Modest", moves:["Psychic", "Dazzling Gleam", "Calm Mind", "Heal Pulse", "Psycho Cut", "Life Dew"], stats:{hp:1, def:14, spatk:26, spdef:18, spd:4}, role:"healer" },
-                   { s:"Gothitelle", lv:53, nick:"Coro", abil:["Competitive", "Cute Tears", "Shadow Tag"], nature:"Modest", moves:["Future Sight", "Psychic", "Heal Block", "Telekinesis", "Psyshock", "Fake Tears"], stats:{hp:12, def:10, spatk:22, spdef:14, spd:5} } ] } ] },
+                   { s:"Bronzong", lv:55, nick:"Talos", abil:["Heatproof", "Magic Guard", "Sacred Bell"], nature:"Modest", moves:["Gyro Ball", "Extrasensory", "Future Sight", "Imprison", "Hypnosis"], tutor:["Trick"], stats:{hp:14, def:12, spatk:25, spdef:14, spd:0}, held:"Flame Orb" },
+                   { s:"Xatu", lv:55, nick:"Pythia", abil:["Synchronize", "Probability Control", "Magic Bounce"], nature:"Timid", moves:["Psychic", "Future Sight", "Air Slash", "Confuse Ray", "Wish", "Psycho Shift"], stats:{hp:9, def:5, spatk:23, spdef:5, spd:23}, role:"healer" } ] } ] },
     ] },
   { id:"flyinggym", name:"Flying Gym \u{2014} the Gale", icon:"\u{1F32A}", color:"#6d82a8", region:"desert",
     party:37, players:3, perPlayer:2, arenaSize:24,
@@ -43650,6 +43717,9 @@ function gauntletTrainer(t){
   if(t.weapons) tr.weapons = t.weapons.map(w=>Object.assign({ id:uid(), name:"", type:"Normal", acMod:0, dbMod:0, notes:"",
     range:"Melee", category:"Small Melee", equipped:false, twoHanded:false, weaponMove:"", weaponMoveAdept:"", weaponMoveMaster:"" }, w));
   if(t.notes) tr.notes = t.notes;
+  if(t.gifts) tr.gifts = t.gifts.map(n => { const c = giftByName(n);   // Legendary Gifts straight from the catalogue
+    return { id:uid(), kind:"gift", name:n, tier:(c && c.tier) || "Gift", effect:(c && c.effect) || "", prereq:(c && c.prereq) || "", note:"", freq:"", patron:giftPatronFor(c) }; });
+  if(t.elemConnType) tr.elemConnType = t.elemConnType;           // Arcane Training: the Type her arcane attacks go out as
   if(t.gender) tr.gender = t.gender;
   if(t.chosenType) tr.chosenType = t.chosenType;                 // Type Ace's Chosen Type
   if(t.role) tr.stageRole = t.role;                              // stage.js: conductor, director…
@@ -43659,6 +43729,10 @@ function gauntletTrainer(t){
   if(t.avatar){ tr.avatar = t.avatar; if(t.avatarFocus) tr.avatarFocus = Object.assign({}, t.avatarFocus); }   // bundled portrait (assets/npc)
   if(t.augs){ tr.augs = t.augs.map(a => Object.assign({}, a)); syncAugWeapon(tr); }
   normTrainer(tr);
+  if(t.soulBond && tr.weapons[0]) setSoulBond(tr, tr.weapons[0].id);   // Arcanist: Soul Bond with the first (arcane) weapon
+  if(t.gifts){ try{ syncFeatureMoves(tr); }catch(e){} }
+  /* `boss: n` puts the Boss Template on the Trainer herself (Running the Game p.487): n HP bars, n turns a round */
+  if(t.boss){ toggleBoss(tr); tr.boss.actions = Math.max(1, t.boss|0); tr.boss.curBar = tr.boss.actions; normBoss(tr); }
   tr.currentHP = trainerDerived(tr).hp;
   return tr;
 }
@@ -44702,6 +44776,11 @@ function encounterMonCard(enc, p, list, trainer){
   const nw=el("div",{style:"flex:1;min-width:0"});
   nw.append(el("div",{style:"font-weight:800"}, (fainted?"💀 ":"")+encMonName(p),
     genderIcon(p.gender, {style:"margin-left:5px"}), " ", el("span",{html:monTypes(p, sp).map(typeBadge).join(" ")+teraTag(p)})));
+  /* the GM can rename any enemy (a named NPC creature, a pet name) — blank goes back to the species name */
+  const nickIn=el("input",{type:"text",value:p.nickname||"",placeholder:sp?sp.name:"Name",title:"name — leave blank for the species name",style:"width:150px;margin-top:3px"});
+  nickIn.addEventListener("change",()=>{ p.nickname=nickIn.value.trim(); saveEnc(); renderEncounters(); });
+  nw.append(nickIn);
+  nw.append(encAliasInput(p, "width:150px;margin-top:3px;display:block"));
   const lvIn=el("input",{type:"number",min:1,max:100,value:p.level,style:"width:60px",title:"level"});
   lvIn.addEventListener("change",()=>{ const l=Math.max(1,Math.min(100,parseInt(lvIn.value)||1)); p.level=l; p.xp=xpForLevel(l); encSpreadStats(p); p.currentHP=pokeDerived(p).maxHP; syncEncMonLevelupMoves(p,sp); syncEncMonTierAbilities(p,sp); tpSync(p); saveEnc(); renderEncounters(); });
   nw.append(el("div",{class:"small muted",style:"margin-top:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"},
@@ -45001,12 +45080,13 @@ function encounterTrainerCard(enc, tr){
   const info=el("div",{class:"inline",style:"gap:8px;align-items:center;flex-wrap:wrap"});
   const nameIn=el("input",{value:t.name||"",placeholder:"Trainer name",style:"font-weight:800;width:150px"});
   nameIn.addEventListener("change",()=>{ t.name=nameIn.value; saveEnc(); renderEncounters(); });
+  const aliasIn = encAliasInput(t, "width:130px");
   const lvIn=el("input",{type:"number",min:1,max:100,value:t.level,style:"width:58px",title:"trainer level"});
   lvIn.addEventListener("change",()=>{ t.level=Math.max(1,parseInt(lvIn.value)||1); saveEnc(); });
   const av = framedPic(el("img",{src:avatarUrl(t)||TRAINER_PLACEHOLDER,alt:"",
     style:"width:32px;height:32px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:var(--panel-2)"}),
     avatarUrl(t) ? avatarFocusOf(t) : null);
-  info.append(av, nameIn, el("span",{class:"small muted"},"Lv"), lvIn,
+  info.append(av, nameIn, aliasIn, el("span",{class:"small muted"},"Lv"), lvIn,
     el("button",{class:"btn-secondary",style:"padding:3px 9px",title:"picture used for this trainer's map token",
       onclick:()=>pickImage(framablePicDim(), async d=>{ setAvatar(t, await storeImg(d,"avatar")); saveEnc(); renderEncounters(); })}, t.avatar?"📷 Change":"📷 Image"));
   if(t.avatar) info.append(el("button",{class:"btn-secondary",style:"padding:3px 9px",title:"frame the picture — choose which part is shown",
@@ -47929,7 +48009,7 @@ function sweepFamilyUnits(map){
     const L = tokenLinked(P); if(!L || !L.obj || L.missing || !hasFamilyUnit(L.obj)) return;
     if(arr.some(t => t.twinOf === P.id)) return;
     const twin = { id:uid(), size:P.size || 1, x:P.x, y:P.y, link:JSON.parse(JSON.stringify(P.link)), twinOf:P.id };
-    ["gmHidden", "hideName", "ally"].forEach(k => { if(P[k] !== undefined) twin[k] = P[k]; });
+    ["gmHidden", "hideName", "altName", "ally"].forEach(k => { if(P[k] !== undefined) twin[k] = P[k]; });
     arr.push(twin);
     changed = true;
   });
@@ -49531,7 +49611,7 @@ function drawRefList(){
   const q = refQuery.trim().toLowerCase();
   let rows = [];
   const match = s => !q || String(s).toLowerCase().includes(q);
-  if(refSub==="species") rows = D.species.filter(s=>match(s.name)||s.types?.some(match)).slice(0,300).map(s=>refSpecies(s));
+  if(refSub==="species") rows = D.species.filter(s=>!speciesHiddenFromMe(s) && (match(s.name)||s.types?.some(match))).slice(0,300).map(s=>refSpecies(s));
   else if(refSub==="move") rows = D.moves.filter(m=>match(m.name)||match(m.type)).slice(0,300).map(m=>refMove(m));
   else if(refSub==="ability") rows = D.abilities.filter(a=>match(a.name)||match(a.effect)).slice(0,300).map(a=>refAbility(a));
   else if(refSub==="item") rows = allItems().filter(i=>match(i.name)||match(i.effect)).slice(0,300).map(i=>refGeneric(i.name,i.cat,i.effect));
@@ -50015,7 +50095,7 @@ const KEYWORD_DEFS = {
   "fivestrike":"Roll 1d8 for the number of hits — 1 hits once, 2-3 twice, 4-6 three times, 7 four times, 8 five times. Multiply the Move's Damage Base by the hit count; that becomes the new Damage Base, and STAB and every other DB booster is applied only afterwards. Technician always applies.",
   "doublestrike":"Make two Attack Rolls. One hit deals the listed Damage Base; if both hit, the Damage Base is doubled. Each hit can Crit separately, and Crit damage adds the Damage Base before it's doubled.",
   "environ":"The Move consults the terrain chart for what it actually does — Nature Power and Secret Power change Move and effect depending on whether you are in Grassland, Forest, Wetlands, Ocean, Tundra, Mountain, Cave, Urban or Desert.",
-  "execute":"Automatically KOs the target if it hits. The 1d100 roll may not be modified in any way or re-rolled through any means.",
+  "execute":"Automatically KOs the target if it hits. The 1d100 roll may not be modified in any way or re-rolled through any means. House rule: a Trainer target counts as double its Level for the Level difference.",
   "exhaust":"The user forfeits their Standard and Shift Actions on their next turn, and forfeits their Trainer's Command. If any of those has already been used up, the Move Fails and does not activate.",
   "field":"Affects the whole battlefield rather than a single target.",
   "five strike":"Roll 1d8 for the number of hits — 1 hits once, 2-3 twice, 4-6 three times, 7 four times, 8 five times. Multiply the Move's Damage Base by the hit count; that becomes the new Damage Base, and STAB and every other DB booster is applied only afterwards. Technician always applies.",
@@ -50535,6 +50615,10 @@ const AUTOMATED_ABILITIES = {
   "mentalize":"Normal damaging moves can be retyped to Psychic (toggle in the move roll — affects STAB).",
   "steelworker":"Steel-Type moves get STAB (regardless of this Pokémon's own Types) when the Anchored toggle below is on.",
   "anchored":"Move roll toggle: originate the attack from the Anchor — Melee/1 Target, +2d6 damage, forced Physical Class, and (with Steelworker) STAB on Steel-Type moves.",
+  "mesmerizer":"Sonic Moves Infatuate their targets on 19+ (17+ with Serene Grace) \u2014 shown on the roll as an Effect Range.",
+  "perfect dance":"Scene, Free: arm it under Pending and the next damaging hit on the user instead misses, Melee or not (the GM's Apply is voided).",
+  "galloping slash":"Melee Moves get +2 Damage Base once the Map shows the user moved 4+ m this turn (tick it by hand off the Map); Slice Moves also gain Pass.",
+  "aurora borealis":"Aurora Veil lays 4 activations on the field instead of 2 (the shared square counts them down for the table), and no Hail warning for it.",
   "ancestral connection":"Adds a Ghost-Type Struggle Attack (own Accuracy & Damage Roll) after every damaging move that hits.",
   "rampaging spirit":"While Enraged, doesn't Faint until −50% of Max HP — the Knocked Out status holds off until then.",
   "guts":"+2 Attack Combat Stages while suffering a Status.",
@@ -57000,7 +57084,7 @@ function initiativePanel(map, meta){
   list.forEach((e,i)=>{
     const cur = e.id===meta.initTurnId;
     const enemy = e.info.kind==="enc"||e.info.kind==="enctrainer";
-    const name = (!cloud.isGM && e.token.gmHidden) ? "Hidden" : e.info.name;
+    const name = (!cloud.isGM && e.token.gmHidden) ? "Hidden" : (!cloud.isGM && tokenNameHidden(e.token)) ? (tokenAlias(e.token) || "Unknown") : e.info.name;
     const row = el("div",{style:`display:flex;gap:5px;align-items:center;padding:3px 5px;border-radius:5px;font-size:11px;${cur?"background:rgba(224,82,79,.16)":""}${cloud.isGM?";cursor:pointer":""}`,
       title: cloud.isGM ? "tap to make it their turn" : ""});
     if(cloud.isGM) row.addEventListener("click", ev=>{
@@ -57252,7 +57336,7 @@ async function setTokenHP(token, val, opts){
     if(isBoss(obj)){
       const barMax = bossBarMax(obj);
       const newHP = Math.min(barMax, val|0);
-      applyAutoInjury(obj, obj.currentHP||0, newHP, opts && opts.injuryStep);   // Boss rule: only Massive Damage injures
+      applyAutoInjury(obj, obj.currentHP||0, newHP, opts && opts.injuryStep, !!(opts && opts.noMassive));   // Boss rule: only Massive Damage injures
       bossSetTotalHP(obj, Math.max(0, (obj.boss.curBar||1)-1)*barMax + newHP);
       applyAutoKO(obj, obj.currentHP||0, obj.currentHP||0);   // a Boss is down only once its LAST bar empties
       paintTokenHP(token, true); broadcastEncState(token.link, obj); saveEncCombat(); return;
@@ -57260,7 +57344,7 @@ async function setTokenHP(token, val, opts){
     const encMax = kind==="enctrainer" ? trainerDerived(obj).hp : pokeDerived(obj).maxHP;
     const oldHP = obj.currentHP||0, newHP = Math.min(encMax, val|0);
 
-    applyAutoInjury(obj, oldHP, newHP, opts && opts.injuryStep);   // map-side HP edits get the same auto-injury check
+    applyAutoInjury(obj, oldHP, newHP, opts && opts.injuryStep, !!(opts && opts.noMassive));   // map-side HP edits get the same auto-injury check
     applyAutoKO(obj, oldHP, newHP);                // …and drop/lift Knocked Out with the HP
     applyShieldsDown(obj, newHP);                  // …and crack a Minior's shell open at half HP
     applySchooling(obj, newHP);                    // …and scatter a Wishiwashi's school once its pool is gone
@@ -57274,7 +57358,7 @@ async function setTokenHP(token, val, opts){
   const max = kind==="trainer" ? trainerDerived(obj).hp : pokeDerived(obj).maxHP;
 
   const oldHP = obj.currentHP||0, newHP = Math.min(max, val|0);
-  applyAutoInjury(obj, oldHP, newHP, opts && opts.injuryStep);
+  applyAutoInjury(obj, oldHP, newHP, opts && opts.injuryStep, !!(opts && opts.noMassive));
   applyAutoKO(obj, oldHP, newHP);
   applyShieldsDown(obj, newHP);
   applySchooling(obj, newHP);
@@ -61549,8 +61633,9 @@ function mapTokenNode(token, map, originX=0, originY=0){
   }
   // an undiscovered shop gets no plate at all — an empty one is just a blank yellow tab, and
   // `token.hideName` is the per-token switch anyone can flip from the token menu (nameHideToggle)
-  if(!info.hideName && !token.hideName && detail>=2)
-    node.append(el("div",{class:"tk-name"}, (token.gmHidden?"🙈 ":"") + info.name
+  const plateName = tokenPublicName(token, info.name);
+  if(!info.hideName && (!tokenNameHidden(token) || (cloud.isGM ? false : !!plateName)) && detail>=2)
+    node.append(el("div",{class:"tk-name"}, (token.gmHidden?"🙈 ":"") + (plateName || info.name)
       + (info.unlinked?" ⚠":"")));
   // Player-side tokens (and the boat) rely on the HP bar alone, no numeric readout; enemies/standalone still show it.
   if(hpVisible && !playerSide && info.kind!=="boat" && info.kind!=="zone" && info.kind!=="door" && detail>=2){
@@ -63853,15 +63938,49 @@ function reopenTokenMenu(token, map){
    and the roll feed all still call it by name. Hiding the whole TOKEN from players is `gmHidden`,
    a different switch sitting right next to this one. Unticking deletes the key rather than storing
    `false`, so an unhidden name costs the synced row nothing. */
+/* 🎭 the name players see while a token's name is hidden. `token.altName` ("Man in Suit") is
+   what a player's name plate, token menu and initiative row show instead of the real name; with no
+   alias the initiative row says "Unknown" and the plate stays blank. The GM always gets the real name. */
+/* The alias typed on the ENCOUNTER sheet (obj.altName) is the default for every token linked to that
+   enemy; a token's own `altName` (token menu) overrides it. A sheet alias also hides the real name
+   by itself, until the GM unticks the token's box (stored as hideName:false so it stays revealed). */
+function tokenEncAlias(token){
+  if(!token || !token.link) return "";
+  const L = tokenLinked(token);
+  if(!L || L.missing || !L.obj || (L.kind!=="enc" && L.kind!=="enctrainer")) return "";
+  return String(L.obj.altName || "").trim();
+}
+function tokenNameHidden(token){
+  if(!token) return false;
+  if(token.hideName === true) return true;
+  return token.hideName !== false && !!tokenEncAlias(token);
+}
+function tokenAlias(token){ return String((token && token.altName) || "").trim() || tokenEncAlias(token); }
+function tokenPublicName(token, realName){
+  if(cloud.isGM || !tokenNameHidden(token)) return realName;
+  return tokenAlias(token);
+}
 function nameHideToggle(token){
-  const cb = el("input",{type:"checkbox"}); cb.checked = !!token.hideName;
-  cb.addEventListener("change", ()=>{
-    if(cb.checked) token.hideName = true; else delete token.hideName;
+  const cb = el("input",{type:"checkbox"}); cb.checked = tokenNameHidden(token);
+  const alias = el("input",{type:"text",value:token.altName||"",placeholder:(tokenEncAlias(token) || "Name players see \u2014 e.g. Man in Suit"),
+    maxlength:40,style:"margin-top:6px;width:100%;box-sizing:border-box"});
+  const aliasRow = el("div",{style:"display:"+(cb.checked?"block":"none")}, alias);
+  alias.addEventListener("change", ()=>{
+    const v = alias.value.trim();
+    if(v) token.altName = v; else delete token.altName;
     mapTokensSave(); renderMap();
   });
-  return el("label",{class:"inline",style:"margin-top:10px;gap:6px;display:flex;align-items:center",
-    title:"Keeps the label off the board — the token itself stays visible"},
-    cb, el("span",{class:"small"},"🏷 Hide this token's name plate"));
+  cb.addEventListener("change", ()=>{
+    if(cb.checked) token.hideName = true;
+    else if(tokenEncAlias(token)) token.hideName = false;   // keep the sheet alias from re-hiding it
+    else delete token.hideName;
+    aliasRow.style.display = cb.checked ? "block" : "none";
+    mapTokensSave(); renderMap();
+  });
+  const lab = el("label",{class:"inline",style:"margin-top:10px;gap:6px;display:flex;align-items:center",
+    title:"Keeps the real name off players' screens \u2014 the token itself stays visible"},
+    cb, el("span",{class:"small"},"🏷 Hide this token's name"));
+  return el("div",{}, lab, aliasRow);
 }
 function openTokenMenu(token, map){
   if(isShopToken(token)) return openShopTokenMenu(token, map);
@@ -63875,7 +63994,7 @@ function openTokenMenu(token, map){
   /* 🏷 a hidden name plate keeps the name off a player's or viewer's menu too — the title bar and
      the full-screen picture's caption — or tapping the token would just read the label back out.
      The GM still sees the real name. */
-  const shownName = (!cloud.isGM && token.hideName) ? "" : info.name;
+  const shownName = tokenPublicName(token, info.name);
   const wrap = el("div",{});
   if(!info.unlinked){
     // Portrait at the top so players can see WHO they just tapped (the token on the board is tiny)
@@ -66291,6 +66410,7 @@ function renderMap(){
   healMissingShops(map);                                              // doors on the board but no shop data → refetch once
   healMountLinks(map);                                                // drop dead riding links, re-pin riders
   const shpanel = shopPanel(map); if(shpanel) root.append(shpanel);   // floating storefront (see the SHOPS section)
+  if(typeof casinoMapHook==="function"){ const cz = casinoMapHook(map); if(cz) root.append(cz); }   // 🎰 Casino tools (casino.js)
 
   const { w:stageW, h:stageH, originX, originY } = mapStageSize(map);
   const viewport = el("div",{class:"map-viewport"});

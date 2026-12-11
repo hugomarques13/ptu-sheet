@@ -3644,7 +3644,7 @@
    },
    {
     "action": false,
-    "effect": "Messiah (Special — one use, plus one per Level 5/10/20/30/40 Milestone reached): Your divine powers allow you to intervene, saving the Target's life. Used in combat as a Free Action Interrupt, they are set to 5 Injuries that heal at half the normal rate and to 50% HP; until the end of combat they have DR equal to their tick value and may not be healed. Used out of combat as an Extended Action, the Target is set to 5 Injuries and 1 HP.\nSigner (Free Action): The Target receives no further Injuries after being reduced below 0 HP. If being Knocked Out alone would set them to 10 Injuries, they are instead set to 9 Injuries.",
+    "effect": "Messiah (10 uses — Extended Action): Your divine powers allow you to intervene, saving the Target's life. They are set to 5 Injuries that will heal at half the normal rate, and 1 HP.\nSigner (Interrupt): The Target receives no further Injuries after being reduced below 0 HP. If being Knocked Out alone would set them to 10 Injuries, they are instead set to 9 Injuries.",
     "freq": "",
     "kind": "blessing",
     "name": "Soul Mending",

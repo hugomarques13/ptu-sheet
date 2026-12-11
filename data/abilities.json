@@ -5566,5 +5566,37 @@
   "trigger": null,
   "target": null,
   "keywords": null
+ },
+ {
+  "name": "Aurora Borealis",
+  "frequency": "Static",
+  "effect": "When the user uses Aurora Veil, the Blessing may be activated 4 times instead of 2 before it disappears. The user may use Aurora Veil even when the Weather is not Hail.",
+  "trigger": null,
+  "target": null,
+  "keywords": null
+ },
+ {
+  "name": "Galloping Slash",
+  "frequency": "Static",
+  "effect": "If the user Shifted at least 4 meters this turn before using a Melee Move, that Move gains +2 Damage Base. If the Move also has the Slice keyword, it gains the Pass keyword.",
+  "trigger": null,
+  "target": null,
+  "keywords": null
+ },
+ {
+  "name": "Mesmerizer",
+  "frequency": "Static",
+  "effect": "The user's Sonic Moves also Infatuate their targets on an Accuracy Roll of 19+. This is an Effect Range, so Serene Grace widens it.",
+  "trigger": null,
+  "target": null,
+  "keywords": null
+ },
+ {
+  "name": "Perfect Dance",
+  "frequency": "Scene -  Free Action",
+  "effect": "The attack instead misses. Defensive.",
+  "trigger": "The user is hit by a Damaging Move.",
+  "target": null,
+  "keywords": null
  }
 ]

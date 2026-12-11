@@ -8148,6 +8148,446 @@
     "customArt": true
   },
   {
+    "name": "Mega Ninetales Alolan",
+    "baseStats": {
+      "hp": 7,
+      "atk": 8,
+      "def": 11,
+      "spatk": 10,
+      "spdef": 12,
+      "spd": 13
+    },
+    "types": [
+      "Ice",
+      "Fairy"
+    ],
+    "capabilities": {
+      "overland": 6,
+      "sky": 0,
+      "swim": 3,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 1,
+      "longJump": 2,
+      "power": 4,
+      "naturewalk": [
+        "Mountain",
+        "Tundra"
+      ],
+      "other": [
+        "Freezer",
+        "Tracker"
+      ]
+    },
+    "size": "Medium",
+    "weightClass": 2,
+    "eggGroups": [
+      "Field"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 3,
+        "mod": "+2"
+      },
+      "athletics": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 3,
+        "mod": "+2"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 5,
+        "mod": "+2"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "stealth": {
+        "dice": 4,
+        "mod": "+3"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "gender": "25% M / 75% F",
+    "diet": "Herbivore",
+    "habitat": "Mountain, Tundra",
+    "height": "3' 7\" / 1.1m (Medium)",
+    "order": 16107,
+    "customArt": true,
+    "hidden": true
+  },
+  {
+    "name": "Mega Ceruledge",
+    "baseStats": {
+      "hp": 8,
+      "atk": 17,
+      "def": 9,
+      "spatk": 8,
+      "spdef": 11,
+      "spd": 11
+    },
+    "types": [
+      "Fire",
+      "Ghost"
+    ],
+    "capabilities": {
+      "overland": 9,
+      "sky": 0,
+      "swim": 3,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 1,
+      "longJump": 1,
+      "power": 3,
+      "naturewalk": [],
+      "other": [
+        "Darkvision",
+        "Dead Silent",
+        "Firestarter",
+        "Glow",
+        "Heater"
+      ]
+    },
+    "size": "Medium",
+    "weightClass": 4,
+    "eggGroups": [
+      "Humanshape"
+    ],
+    "skills": {
+      "athletics": {
+        "dice": 3,
+        "mod": "+0"
+      },
+      "acrobatics": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 6,
+        "mod": "+3"
+      },
+      "stealth": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "focus": {
+        "dice": 4,
+        "mod": "+3"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "gender": "50% Male 50% Female",
+    "diet": "Nullivore",
+    "habitat": "Forest, Desert, Mountain",
+    "height": "5'3\" / 1.6m",
+    "order": 16108,
+    "customArt": true,
+    "hidden": true
+  },
+  {
+    "name": "Mega Meloetta Aria",
+    "baseStats": {
+      "hp": 10,
+      "atk": 8,
+      "def": 10,
+      "spatk": 16,
+      "spdef": 16,
+      "spd": 11
+    },
+    "types": [
+      "Normal",
+      "Psychic"
+    ],
+    "capabilities": {
+      "overland": 7,
+      "sky": 0,
+      "swim": 4,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 3,
+      "longJump": 3,
+      "power": 3,
+      "naturewalk": [],
+      "other": []
+    },
+    "size": "Small",
+    "weightClass": 1,
+    "eggGroups": [
+      "None"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "athletics": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 5,
+        "mod": "+2"
+      },
+      "stealth": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "order": 16109,
+    "customArt": true,
+    "hidden": true
+  },
+  {
+    "name": "Mega Meloetta Pirouette",
+    "baseStats": {
+      "hp": 10,
+      "atk": 15,
+      "def": 12,
+      "spatk": 8,
+      "spdef": 10,
+      "spd": 16
+    },
+    "types": [
+      "Normal",
+      "Fighting"
+    ],
+    "capabilities": {
+      "overland": 7,
+      "sky": 0,
+      "swim": 4,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 3,
+      "longJump": 3,
+      "power": 3,
+      "naturewalk": [],
+      "other": []
+    },
+    "size": "Small",
+    "weightClass": 1,
+    "eggGroups": [
+      "None"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 5,
+        "mod": "+2"
+      },
+      "athletics": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 4,
+        "mod": "+0"
+      },
+      "stealth": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "order": 16110,
+    "customArt": true,
+    "hidden": true
+  },
+  {
     "name": "Mega Annihilape",
     "order": 16050,
     "baseStats": {
