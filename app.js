@@ -2789,7 +2789,7 @@ function teraRevert(p, silent, rerender){
    Radiating ends with the Encounter too - but every path that ends a Scene, a fight or a life
    clears all of them, so they share one call. */
 function clearTypeShift(o){ if(o){ delete o.typeShift; delete o.radiate; } }
-function endSceneTypeState(o){ teraRevert(o, true); clearTypeShift(o); clearTypeMods(o); clearPending(o); clearCoats(o); clearLocks(o); clearEmbodiment(o); if(o) delete o.cmdVers; }
+function endSceneTypeState(o){ teraRevert(o, true); clearTypeShift(o); clearTypeMods(o); clearPending(o); clearCoats(o); clearLocks(o); clearEmbodiment(o); if(o){ delete o.cmdVers; delete o.stance; } }
 
 /* ===================================================================
    TERASTALLIZATION - the controls, and everything Terapagos does with it
@@ -5027,6 +5027,8 @@ function monLookName(p, sp){
   const worn = illusionWorn(p);
   if(worn && worn.species) return worn.species;
   if(p && p.transform && p.transform.species) return p.transform.species;
+  // Aegislash is drawn in whichever Stance it is in (Shield / Blade artwork)
+  if(hasStanceChange(p)) return aegislashLookName(p);
   // a cracked-open Minior is drawn in its own colour (speciesArtChain resolves the artwork)
   if(isMinior(p) && p.species===MINIOR_CORE) return `Minior ${miniorColor(p)} Core`;
   // an Unown is drawn as whichever letter it's inscribed with (speciesArtChain resolves the artwork)
@@ -7332,6 +7334,13 @@ function pokeDerived(p) {
   // below, so e.g. a forced Defense of 0 stays exactly 0 no matter what CS is applied to it).
   const forced = getSpecies(p.species)?.forcedStats;
   if(forced) STATS.forEach(([k])=>{ if(k!=="hp" && typeof forced[k]==="number") total[k]=forced[k]; });
+  /* Stance Change (Aegislash): in Sword Stance its Attack swaps with its Defense and its Special Attack
+     with its Special Defense - the finished stats, BEFORE Combat Stages, so the stages stay where they
+     were ("without changing Combat Stages") and multiply whatever now sits in that slot. */
+  if(inSwordStance(p)){
+    const a = total.atk; total.atk = total.def; total.def = a;
+    const b = total.spatk; total.spatk = total.spdef; total.spdef = b;
+  }
   const cap6 = v => Math.min(6, Math.floor(v/5));
   const cs = effectiveCS(p);                              // Combat Stages (manual + conditions)
   const heldStat = heldStatBonus(p);        // Eviolite: "+5 … after Combat Stages"
@@ -8101,6 +8110,7 @@ function monImage(p){
   if(p && p.transform){ const a = formArtOf(p); return (a && a.image) || ""; }
   // a worn alternate form (avatarFormModes) - an encounter enemy's "phase two" - beats its own photo
   const alt = avatarFormOf(p, avatarFormKey(p)); if(alt) return alt.image;
+  if(swordPhotoOn(p)) return p.swordImage||"";   // Aegislash in Sword Stance: its own photo (none = the Blade artwork)
   return p.mega ? (p.megaImage||"") : (p.image||"");
 }
 /* A Transformed creature's pictures, one per form it has taken: { "<species>": {image, focus} }.
@@ -8119,6 +8129,7 @@ function setMonImage(p, url){
     return;
   }
   const ak = avatarFormKey(p); if(ak){ setAvatar(p, url, ak); return; }   // a worn alternate form's picture is the one on show
+  if(swordPhotoOn(p)){ p.swordImage = url; delete p.swordImageFocus; return; }
   if(p.mega) p.megaImage = url; else p.image = url;
   delete p[p.mega ? "megaImageFocus" : "imageFocus"];   // a new photo needs a new crop (openMonImageFocus)
 }
@@ -19486,7 +19497,7 @@ function heroCard(p, sp){
   const hero = el("div",{class:"monhero"});
   const spriteBox = el("div",{class:"sprite-box"});
   spriteBox.append(monPic(p, sp, "s-lg", p.nickname || sp?.name || p.species));
-  spriteBox.append(el("button",{class:"photo-btn",title:p.transform?`upload a picture for the ${p.transform.label} form`:p.mega?"upload a photo for this Mega form":"upload a photo",
+  spriteBox.append(el("button",{class:"photo-btn",title:p.transform?`upload a picture for the ${p.transform.label} form`:swordPhotoOn(p)?"upload a photo for Sword Stance":p.mega?"upload a photo for this Mega form":"upload a photo",
     onclick:()=>pickImage(framablePicDim(), async d=>{ setMonImage(p, await storeImg(d,"mon")); save(); refreshMon(p); })},"📷"));
   if(monImage(p)) spriteBox.append(el("button",{class:"photo-btn photo-frame",title:"frame the photo — choose which part is shown",
     onclick:()=>openMonImageFocus(p, ()=>{ save(); refreshMon(p); })},"🖼"));
@@ -22111,6 +22122,7 @@ function renderMonBuild(root, p, sp){
   idc.append(cosmeticFormControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(wishiwashiFormeControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(meloettaFormeControl(p, sp, ()=>{ save(); refreshMon(p); }));
+  idc.append(aegislashStanceControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(commanderControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(xpRow(p));
   if(nat) idc.append(el("div",{class:"small muted",style:"margin:6px 0"},
@@ -23306,6 +23318,7 @@ function abilitiesCard(p, sp){
       .forEach(e=>row.append(absorbTriggerRow(p, e, ()=>refreshMon(p))));
     // Schooling: its Swift Action, right under the rules text that describes it
     if(/^schooling$/i.test(an||"")){ const sr = schoolingTriggerRow(p, ()=>refreshMon(p)); if(sr) row.append(sr); }
+    if(/^stance change$/i.test(an||"")){ const sr = aegislashStanceControl(p, null, ()=>refreshMon(p)); if(sr) row.append(sr); }
     if(/^pyre of grief$/i.test(an||"")) row.append(pyreTriggerRow(p, ()=>refreshMon(p)));
     // Tera Shell / Stellar Blast / Teraform Zero / Prime Fury / Type Aura, under their own text
     { const tr = typeAbilityRow(p, an, ()=>refreshMon(p)); if(tr) row.append(tr); }
@@ -23670,7 +23683,7 @@ function monStatGrid(p){
       if(v > (p.stats[k].added||0) && !p.unlocked && pokeDerived(p).remaining <= 0){
         toast(`No Stat Points left (${pokeDerived(p).budget} total) — the GM can tick 🔓 to override`); return; }
       p.stats[k].added = v; save(); refreshMon(p); }));
-    box.append(el("div",{class:"big","data-ptot":k}, d.total[k]));
+    box.append(el("div",{class:"big","data-ptot":k, title: (inSwordStance(p) && /^(atk|def|spatk|spdef)$/.test(k)) ? "Swapped by Sword Stance (Stance Change)" : ""}, d.total[k]));
     g.append(box);
   });
   return g;
@@ -24265,6 +24278,72 @@ function miniorColorControl(p, sp, onChanged){
     title:"Encounters have no End Scene of their own, so this Minior would otherwise stay cracked open forever",
     onclick:()=>{ p.species = MINIOR_METEOR; onChanged(); }},"↺ Meteor Forme"));
   wrap.append(el("span",{class:"muted small"}, when));
+  return wrap;
+}
+/* ---------- Aegislash: Shield <-> Sword Stance (the Stance Change Ability) ----------
+   "Aegislash has two Stances: Shield Stance and Sword Stance. Its default Stance is Shield Stance.
+   Whenever Aegislash uses a damaging attack, it switches to Sword Stance and swaps its Attack Stat with
+   its Defense Stat and its Special Attack Stat with its Special Defense Stat, without changing Combat
+   Stages. Whenever Aegislash uses King's Shield, Protect, a Status Move that raises Defense Combat
+   Stages, or a Blessing, it switches to Shield Stance and swaps its offensive and defensive Stats back.
+   Aegislash may also change its Stance as a Full Action."
+   One Pokemon, one species row: the Stance is just p.stance ("sword", otherwise Shield). pokeDerived
+   swaps the totals while it is "sword" and monLookName draws the Blade artwork, so every reader of the
+   sheet (stat grid, rolls, Evasion, the Encounters card) follows without knowing. A damaging Move
+   switches it BEFORE it hits - the roll window rolls with the Sword stats - and "Roll dice" commits the
+   switch. The Stance goes back to Shield when the Scene ends (its default). */
+const STANCE_PREVIEW = new Set();      // Pokemon the roll window is showing in Sword Stance, not yet committed
+function isAegislash(p){ return !!p && /^aegislash\b/i.test(String(p.species||"")); }
+function hasStanceChange(p){ return isAegislash(p) && ownerHasAbility(p, "Stance Change"); }
+function inSwordStance(p){ return isAegislash(p) && (p.stance==="sword" || STANCE_PREVIEW.has(p)) && ownerHasAbility(p, "Stance Change"); }
+/* Sword Stance keeps its own uploaded photo (p.swordImage), like a Mega does, so a Blade picture never
+   replaces the Shield one - or the other way round */
+function swordPhotoOn(p){ return !!p && p.stance==="sword" && !p.mega && !p.transform && hasStanceChange(p); }
+function stanceLabel(s){ return s==="sword" ? "Sword" : "Shield"; }
+function aegislashLookName(p){ return inSwordStance(p) ? "Aegislash-Blade" : "Aegislash-Shield"; }
+/* the Stance a Move puts Aegislash in: "sword" for a damaging attack, "shield" for King's Shield,
+   Protect, a Blessing or a Status Move that raises the user's Defense - null for anything else */
+function stanceTriggerFor(p, m){
+  if(!m || !hasStanceChange(p)) return null;
+  const name = String(m.name||"").toLowerCase().replace(/\u2019/g, "'").trim();
+  if(name==="king's shield" || name==="protect") return "shield";
+  if(isBlessingMove(m)) return "shield";
+  const cls = String(m.class||"");
+  if(/status/i.test(cls))
+    return /raises?\s+the\s+user[\u2019']?s\b[^.]*?(?<!special\s)\bdefense\b/i.test(String(m.effect||"")) ? "shield" : null;
+  if(/phys|spec/i.test(cls) || m.damageBase!=null) return "sword";
+  return null;
+}
+/* pokeDerived as if it were already in Sword Stance (the roll window, before "Roll dice" commits) */
+function stanceDerived(p, asSword){
+  if(!asSword) return pokeDerived(p);
+  const had = STANCE_PREVIEW.has(p); STANCE_PREVIEW.add(p);
+  try{ return pokeDerived(p); } finally { if(!had) STANCE_PREVIEW.delete(p); }
+}
+/* flip it; returns {from,to,msg} or null when there is nothing to change. Nothing here save()s. */
+function stanceSet(p, to){
+  if(!hasStanceChange(p)) return null;
+  const from = p.stance==="sword" ? "sword" : "shield";
+  if(from === to) return null;
+  if(to === "sword") p.stance = "sword"; else delete p.stance;
+  return { from, to, msg:`${stanceLabel(from)} \u2192 ${stanceLabel(to)} Stance` };
+}
+function aegislashStanceControl(p, sp, onChanged, persist){
+  if(!hasStanceChange(p)) return el("span",{style:"display:none"});
+  const wrap = el("div",{class:"inline small",style:"margin:2px 0 8px;flex-wrap:wrap;gap:8px;align-items:center"});
+  const sword = p.stance==="sword", to = sword ? "shield" : "sword";
+  wrap.append(el("span",{class:"muted",style:"font-weight:700"},"\u2694 Stance:"),
+              el("span",{class:"kv"}, `${stanceLabel(sword?"sword":"shield")} Stance`));
+  wrap.append(el("button",{class:"btn-secondary",style:"padding:4px 10px",
+    title:"Stance Change - Aegislash may change Stance as a Full Action",
+    onclick:()=>{
+      const r = stanceSet(p, to); if(!r) return;
+      toast(`\u2694 ${ownerLabel(p)} \u2014 ${r.msg}`);
+      (persist||save)(); onChanged && onChanged();
+    }}, `\u21C4 ${stanceLabel(to)} Stance`));
+  wrap.append(el("span",{class:"muted small"}, sword
+    ? "Atk\u2194Def and SpA\u2194SpD swapped (Combat Stages stay put) \u00B7 King's Shield, Protect, a Defense-raising Status Move or a Blessing returns it to Shield"
+    : "a damaging attack switches to Sword Stance by itself \u00B7 Full Action to change by hand"));
   return wrap;
 }
 /* ---------- Meloetta: Aria <-> Step (Pirouette) Forme ----------
@@ -30411,7 +30490,11 @@ function openMoveRoll(p, m, sp, opts={}){
   /* Metronome does not resolve as itself: roll the dex first, then come back through here
      with whatever came up (opts.viaMetronome) and roll THAT for real. */
   if(isMetronomeMove(m) && !opts.viaMetronome) return openMetronome(p, m, sp, opts);
-  const d = pokeDerived(p);
+  /* Stance Change: a damaging attack puts Aegislash in Sword Stance BEFORE it hits, so this window rolls
+     with the swapped Attack / Defense; the switch itself is committed by "Roll dice" below. */
+  const stanceTo = stanceTriggerFor(p, m);
+  const stanceFlip = !!stanceTo && ((p.stance==="sword") !== (stanceTo==="sword"));
+  const d = stanceDerived(p, stanceFlip && stanceTo==="sword");
   /* STAB reads the NATURAL typing: a Terastalized (or Tera Shell'd) Pokemon keeps the STAB it
      always had and gains none on its new Type - it gets a flat +10 instead (teraDamageBonus). */
   const types = monStabTypes(p, sp);
@@ -31966,10 +32049,19 @@ function openMoveRoll(p, m, sp, opts={}){
   };
   body.append(out);
 
+  let stanceDone = false;
+  const stanceCommit = () => {
+    if(!stanceFlip || stanceDone) return;
+    stanceDone = true;
+    const r = stanceSet(p, stanceTo); if(!r) return;
+    toast(`\u2694 ${ownerLabel(p)} \u2014 ${r.msg}`);
+    (opts.persist||save)(); if(opts.rerender) opts.rerender();
+  };
   modal({title: opts.viaMetronome ? `🎰 Metronome → ${m.name}` : `${m.name}`, bodyNode:body, footNodes:[
     m.effect? el("button",{class:"btn-secondary",onclick:()=>openRefDetail("move",m.name)},"Full text") : "",
     (typeof contestBattleAppealBtn==="function" ? contestBattleAppealBtn(p, m, sp) : ""),   // 🎀 Battle Contest: every Move also rolls Appeal
     el("button",{class:"btn-primary",onclick:(ev)=>{ doRoll(ev); if(typeof contestAfterMoveRoll==="function") try{ contestAfterMoveRoll(p, m); }catch(e){ console.error(e); }
+      stanceCommit();
       if(relicSwap && relicSwap.on && !relicSwap.done && isMeloetta(p)){ relicSwap.done = true;
         const r = meloettaSwitch(p); if(r){ relicSwap.cb.disabled = true; relicSwap.txt.textContent = `\u{1F3B5} Changed to ${meloettaFormLabel(r.to)} Forme`; toast(`\u{1F3B5} ${ownerLabel(p)} \u2014 ${r.msg}`); (opts.persist||save)(); if(opts.rerender) opts.rerender(); } } }},"🎲 Roll dice"),   // 🎀 the Appeal pops up after the roll
   ]});
@@ -32525,6 +32617,7 @@ function renderPokemonMoves(root, team){
         abilityOffSwitch(p, an, ()=>{ save(); renderBattle(); })));
       d.append(el("div",{class:"small",style:"margin-top:6px",html: ab?abilityText(ab):"<span class='muted'>Not in database</span>"}));
       if(/^schooling$/i.test(an||"")){ const sr = schoolingTriggerRow(p, renderBattle); if(sr) d.append(sr); }
+      if(/^stance change$/i.test(an||"")){ const sr = aegislashStanceControl(p, null, renderBattle); if(sr) d.append(sr); }
       { const tr = typeAbilityRow(p, an, renderBattle); if(tr) d.append(tr); }
       if(/^commander$/i.test(an||"")){ const cr = commanderTriggerRow(p, renderBattle); if(cr) d.append(cr); }
       ac.append(d); });
@@ -42825,6 +42918,7 @@ function encounterAbilityRow(p, an){
       onclick:e=>{ e.preventDefault(); const i=p.abilities.indexOf(an); if(i>=0){ p.abilities.splice(i,1); saveEnc(); renderEncounters(); } }},"×")));
   row.append(el("div",{class:"small",style:"margin-top:6px",html: ab?abilityText(ab):"<span class='muted'>Not in database</span>"}));
   if(/^schooling$/i.test(an||"")){ const sr = schoolingTriggerRow(p, renderEncounters, saveEnc); if(sr) row.append(sr); }
+  if(/^stance change$/i.test(an||"")){ const sr = aegislashStanceControl(p, null, renderEncounters, saveEnc); if(sr) row.append(sr); }
   if(/^pyre of grief$/i.test(an||"")) row.append(pyreTriggerRow(p, renderEncounters, saveEnc));
   { const tr = typeAbilityRow(p, an, renderEncounters, saveEnc); if(tr) row.append(tr); }
   if(/^commander$/i.test(an||"")){ const cr = commanderTriggerRow(p, renderEncounters, saveEnc); if(cr) row.append(cr); }
@@ -44817,6 +44911,7 @@ function encounterMonCard(enc, p, list, trainer){
   nw.append(cosmeticFormControl(p, sp, ()=>{ saveEnc(); renderEncounters(); }));
   nw.append(wishiwashiFormeControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(meloettaFormeControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
+  nw.append(aegislashStanceControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(commanderControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(el("div",{class:"small muted",style:"margin-top:2px"}, `Atk ${d.eff.atk} · SpA ${d.eff.spatk} · Def ${d.eff.def} · SpD ${d.eff.spdef} · Spd ${d.eff.spd}`));
   nw.append(el("div",{class:"small muted",style:"margin-top:2px"}, `Evasion — Phys +${d.physEva} · Spec +${d.specEva} · Speed +${d.spdEva}`
@@ -56340,7 +56435,7 @@ function openImageFocus(ref, after){
    `p.megaImageFocus` while Mega'd) share their framing with the map token. A framed picture is
    drawn `cover` inside a clipping wrapper (the zoom is a transform, which would spill out of an
    unwrapped <img>); an unframed one is returned untouched, so every sheet looks as it did. */
-function monFocusKey(p){ return p && p.mega ? "megaImageFocus" : "imageFocus"; }
+function monFocusKey(p){ return swordPhotoOn(p) ? "swordImageFocus" : p && p.mega ? "megaImageFocus" : "imageFocus"; }
 function monImageFocus(p){ return monImage(p) ? monFocusGet(p) : null; }
 function framedPic(img, focus){
   if(!img || !applyImgFocus(img, focus)) return img;
