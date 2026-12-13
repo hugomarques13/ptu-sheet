@@ -77,6 +77,28 @@ const DESERT_KINDS = {
 const desertFight = id => (typeof DESERT_FIGHTS !== "undefined" ? DESERT_FIGHTS : []).find(f => f.id === id) || null;
 const desertClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+/* 🎲 A PATROL recipe (f.patrol) is ROLLED from a seed: 2-3 grunts, each a different archetype (class + sprite + stat/skill
+   spread + 2 Pokémon from that archetype's own list) so every Team Aurum patrol feels different. The marker keeps its seed
+   (pin.patrolSeed) so the preview and the ⚔ Build agree; "Re-roll" draws a new one. Returns a plain recipe the scaler can use. */
+function desertRng(seed){ let a = seed | 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function desertRoll(f, seed){
+  if(!f || !f.patrol) return f;
+  const P = f.patrol, rnd = desertRng(seed), take = a => a.splice(Math.floor(rnd() * a.length), 1)[0];
+  const n = P.count[0] + Math.floor(rnd() * (P.count[1] - P.count[0] + 1));
+  const arch = P.archetypes.slice(), names = P.names.slice(), trainers = [], ports = (P.portraits || []).slice();
+  for(let i = 0; i < n && arch.length; i++){
+    const a = take(arch), nm = names.length ? take(names) : "Grunt", pool = a.pool.slice(), mons = [];
+    const nMon = a.n || (n >= 3 ? 1 : 1 + (rnd() < 0.5 ? 1 : 0));   // a crew of 3 has 1 Pokémon each, a crew of 2 may have 2: a patrol is weak on purpose
+    for(let k = 0; k < nMon && pool.length; k++) mons.push({ s:take(pool), off:(a.monOff != null ? a.monOff : -5) - (k ? 1 : 0) });
+    trainers.push({ name:`Aurum ${a.tag} ${nm}`, sprite:a.sprite, off:(a.off != null ? a.off : -14) + Math.floor(rnd() * 3), out:a.out || 2,
+      classes:(a.classes || []).slice(), stats:a.stats, skills:a.skills, mons,
+      avatarUrl:ports.length ? take(ports) : undefined });
+  }
+  return Object.assign({}, f, { trainers });
+}
+const desertPatrolSeed = pin => pin.patrolSeed || (pin.patrolSeed = (Math.random() * 2147483647) | 0);
+
 /* Turn a recipe into concrete specs for THIS party. Pure arithmetic — nothing is created here, so the
    marker can preview the result before anything is built. */
 function desertScaleFight(f, st){
@@ -205,7 +227,8 @@ function desertBuildFight(f, st){
     const tr = gauntletTrainer({ name:t.name, level:t.level, gender:t.gender,
       classes:t.classes, chosenType:t.chosenType, stats:t.stats, edges:t.edges, features:t.features, weapons:t.weapons,
       skills:t.skills, moves:t.moves,   // skills = Intro/Occult dice; moves = Moves the Trainer's Features teach (→ encMoves, e.g. Hidden Power)
-      avatar: CITIZEN_SPRITES + t.sprite + ".png", avatarFocus:{ x:50, y:10, z:170 } });
+      gifts:t.gifts, elemConnType:t.elemConnType, soulBond:t.soulBond, notes:t.notes,   // Medea: Palkia Gifts, Arcane Training Type, Soul-Bound staff
+      avatar: t.avatarUrl || (CITIZEN_SPRITES + t.sprite + ".png"), avatarFocus: t.avatarUrl ? undefined : { x:50, y:10, z:170 } });   // avatarUrl = the archived gym leader's own portrait
     if(t.out) tr.stageOut = t.out;
     if(t.boss){ tr.boss = { on:true, actions:t.boss|0, curBar:t.boss|0, baseInit:10, halfInjuryGiven:false, defaultCS:null };
       normBoss(tr); tr.currentHP = trainerDerived(tr).hp; }   // Boss Template on the Trainer: t.boss HP bars = t.boss turns/round (Running the Game p.487)
@@ -233,7 +256,8 @@ function desertBuildFight(f, st){
 
 /* ---------- the marker: a GM note pin carrying `fight` ---------- */
 function regionFightControls(pin, map){
-  const f = desertFight(pin.fight);
+  let f = desertFight(pin.fight);
+  if(f && f.patrol) f = desertRoll(f, desertPatrolSeed(pin));    // 🎲 the patrol's crew is rolled from the marker's seed
   const box = el("div",{style:"margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:8px"});
   if(!f){ box.append(el("div",{class:"small muted"}, `Unknown desert fight "${pin.fight}" (data/desert-data.js).`)); return box; }
   const K = DESERT_KINDS[f.kind] || DESERT_KINDS.npc;
@@ -276,6 +300,8 @@ function regionFightControls(pin, map){
   } else {
     row.append(el("button",{class:"btn-primary",onclick:build},"⚔ Build & place (scaled to the party now)"));
   }
+  if(f.patrol) row.append(el("button",{class:"btn-secondary",title:"roll a different crew for this marker",
+    onclick:() => { pin.patrolSeed = (Math.random() * 2147483647) | 0; delete pin.fightEnc; mapTokensSave(); closeModal(); toast("🎲 New patrol rolled — open the marker again to see it"); }},"🎲 Re-roll crew"));
   box.append(row);
   return box;
 }

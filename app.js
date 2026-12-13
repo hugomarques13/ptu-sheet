@@ -2789,7 +2789,7 @@ function teraRevert(p, silent, rerender){
    Radiating ends with the Encounter too - but every path that ends a Scene, a fight or a life
    clears all of them, so they share one call. */
 function clearTypeShift(o){ if(o){ delete o.typeShift; delete o.radiate; } }
-function endSceneTypeState(o){ teraRevert(o, true); clearTypeShift(o); clearTypeMods(o); clearPending(o); clearCoats(o); clearLocks(o); clearEmbodiment(o); if(o){ delete o.cmdVers; delete o.stance; } }
+function endSceneTypeState(o){ teraRevert(o, true); clearTypeShift(o); clearTypeMods(o); clearPending(o); clearCoats(o); clearLocks(o); clearEmbodiment(o); if(o){ delete o.cmdVers; delete o.stance; if(o.dmax) dynamaxEnd(o, null, true); } }
 
 /* ===================================================================
    TERASTALLIZATION - the controls, and everything Terapagos does with it
@@ -22123,6 +22123,7 @@ function renderMonBuild(root, p, sp){
   idc.append(wishiwashiFormeControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(meloettaFormeControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(aegislashStanceControl(p, sp, ()=>{ save(); refreshMon(p); }));
+  idc.append(dynamaxControl(p, ()=>{ save(); refreshMon(p); }));
   idc.append(commanderControl(p, sp, ()=>{ save(); refreshMon(p); }));
   idc.append(xpRow(p));
   if(nat) idc.append(el("div",{class:"small muted",style:"margin:6px 0"},
@@ -24344,6 +24345,103 @@ function aegislashStanceControl(p, sp, onChanged, persist){
   wrap.append(el("span",{class:"muted small"}, sword
     ? "Atk\u2194Def and SpA\u2194SpD swapped (Combat Stages stay put) \u00B7 King's Shield, Protect, a Defense-raising Status Move or a Blessing returns it to Shield"
     : "a damaging attack switches to Sword Stance by itself \u00B7 Full Action to change by hand"));
+  return wrap;
+}
+/* ---------- 🔴 Dynamax (homebrew; Panacea's Eternatus chain, the West Meteor Crater fight) ----------
+   GM presses "Dynamax" on a Pokémon (encounter card / party card). For 3 of ITS OWN turns (the turn it is
+   started on counts as the first when it happens on its own turn; ▶ ticks it at the END of each of its turns):
+     - a second health bar: Temporary HP equal to its Max HP (one full Boss bar for a Boss), soaked FIRST by
+       the shared Temp-HP gate, so every damage path already respects it and the bar shows it as the blue segment.
+       It is NOT a normal Temp-HP source (no "highest wins"), and it is stripped again when Dynamax ends.
+     - its token becomes MASSIVE (3x its size, at least 4 squares, max 9) and goes back afterwards.
+     - every damaging Move is rolled as the Max Move of its Type (+2 Damage Base, 8-12 / 9-13), Range 10, Blast 2,
+       AC 2; every other Move is Max Guard. The rider each Max Move carries is shown in the roll window's
+       effect text for the GM to apply (weather / Terrain / Combat Stages on the whole side).
+   p.dmax = { left, turns, pool, prevSize, seq }. End Scene / End Day clears it (endSceneTypeState). */
+const DMAX_TURNS = 3;
+const DMAX_MAX_MOVES = {
+  Normal:["Max Strike","every foe hit loses 1 Speed CS"],               Fire:["Max Flare","the weather becomes Sunny (5 rounds)"],
+  Water:["Max Geyser","the weather becomes Rainy (5 rounds)"],           Electric:["Max Lightning","Electric Terrain for 5 rounds"],
+  Grass:["Max Overgrowth","Grassy Terrain for 5 rounds"],                Ice:["Max Hailstorm","the weather becomes Hail (5 rounds)"],
+  Fighting:["Max Knuckle","the user and every ally gain +1 Attack CS"],  Poison:["Max Ooze","the user and every ally gain +1 Special Attack CS"],
+  Ground:["Max Quake","the user and every ally gain +1 Special Defense CS"], Flying:["Max Airstream","the user and every ally gain +1 Speed CS"],
+  Psychic:["Max Mindstorm","Psychic Terrain for 5 rounds"],             Bug:["Max Flutterby","every foe hit loses 1 Special Attack CS"],
+  Rock:["Max Rockfall","the weather becomes a Sandstorm (5 rounds)"],    Ghost:["Max Phantasm","every foe hit loses 1 Defense CS"],
+  Dragon:["Max Wyrmwind","every foe hit loses 1 Attack CS"],             Dark:["Max Darkness","every foe hit loses 1 Special Defense CS"],
+  Steel:["Max Steelspike","the user and every ally gain +1 Defense CS"], Fairy:["Max Starfall","Misty Terrain for 5 rounds"]
+};
+function inDynamax(p){ return !!(p && p.dmax && p.dmax.left > 0); }
+function dmaxPoolFor(p){
+  try{ return Math.max(1, Math.round(pokeDerived(p).maxHP || 0)); }catch(e){ return Math.max(1, Math.round(p.maxHP || p.currentHP || 1)); }
+}
+/* the Max Move a Move turns into while the Pokémon is Dynamaxed (a clone; the sheet's own Move is untouched) */
+function dynamaxMove(p, m){
+  if(!inDynamax(p) || !m || m._dmax) return m;
+  const dmg = typeof m.damageBase === "number" && m.damageBase > 0;
+  if(!dmg){
+    return Object.assign({}, m, { _dmax:m.name, name:"Max Guard", class:"Status", damageBase:null, ac:null, range:"Self", frequency:"At-Will",
+      effect:`Dynamax: ${m.name} becomes Max Guard. The user is protected from every attack this round (Protect), except other Max Moves, which still break through for half damage.` });
+  }
+  const t = DMAX_MAX_MOVES[m.type] || DMAX_MAX_MOVES.Normal;
+  const soft = m.type === "Fighting" || m.type === "Poison";
+  const db = Math.max(soft ? 8 : 9, Math.min(soft ? 12 : 13, m.damageBase + 2));
+  return Object.assign({}, m, { _dmax:m.name, name:t[0], damageBase:db, ac:2, range:"10, Blast 2", frequency:"At-Will",
+    effect:`Dynamax: ${m.name} is rolled as ${t[0]} (DB ${m.damageBase} → ${db}, AC 2, Range 10, Blast 2). Rider: ${t[1]}. Max Moves ignore the printed effect of the Move they replace.` });
+}
+function dmaxRedrawMap(){ try{ mapTokensSave(); if(typeof renderMap === "function" && currentTab === "map") renderMap(); }catch(e){} }
+function dynamaxStart(p, tok){
+  if(!p || inDynamax(p)) return false;
+  const pool = isBoss(p) ? bossBarMax(p) : dmaxPoolFor(p);
+  p.tempHP = tempHPOf(p) + pool;
+  p.dmax = { left:DMAX_TURNS, turns:DMAX_TURNS, pool };
+  tok = tok || ownerMapToken(p);
+  if(tok){ p.dmax.prevSize = tok.size || 1; tok.size = Math.min(9, Math.max(4, (tok.size || 1) * 3)); try{ commitTokenSource(tok); }catch(e){} dmaxRedrawMap(); }   // MASSIVE: three times as wide, at least 4 squares
+  return true;
+}
+function dynamaxEnd(p, tok, quiet){
+  if(!p || !p.dmax) return false;
+  const d = p.dmax; delete p.dmax;
+  p.tempHP = Math.max(0, tempHPOf(p) - (d.pool || 0));
+  if(!p.tempHP) delete p.tempHP;
+  tok = tok || ownerMapToken(p);
+  if(tok && d.prevSize != null){ tok.size = d.prevSize; try{ commitTokenSource(tok); }catch(e){} dmaxRedrawMap(); }
+  if(!quiet) toast(`\u{1F534} ${ownerLabel(p)} returns to normal size — Dynamax over`);
+  return true;
+}
+/* ▶: the Pokémon whose turn just ENDED spends one of its Dynamax turns */
+function tickDynamaxTurns(map, endingId){
+  const out = [];
+  if(!endingId) return out;
+  const tok = combatTokens(map).find(t => t.id === endingId);
+  const L = tok && tok.link ? tokenLinked(tok) : null, o = L && L.obj;
+  if(!o || !inDynamax(o)) return out;
+  o.dmax.left--;
+  if(o.dmax.left <= 0){ dynamaxEnd(o, tok, true); out.push(`${ownerLabel(o)} — Dynamax over, back to normal size`); }
+  else out.push(`${ownerLabel(o)} — Dynamax: ${o.dmax.left} turn${o.dmax.left === 1 ? "" : "s"} left`);
+  commitTokenSource(tok);
+  return out;
+}
+function dynamaxControl(p, onChanged, persist){
+  if(!isGM() || !p || p.species === undefined) return el("span", { style:"display:none" });
+  persist = persist || save;
+  const on = inDynamax(p);
+  const wrap = el("div", { class:"inline small", style:"margin:2px 0 8px;flex-wrap:wrap;gap:8px;align-items:center" });
+  wrap.append(el("span", { class:"muted", style:"font-weight:700" }, "\u{1F534} Dynamax:"));
+  if(!on){
+    wrap.append(el("button", { class:"btn-secondary", style:"padding:4px 10px",
+      title:`Swift Action. ${DMAX_TURNS} of its own turns: a second HP bar (Temp HP = ${isBoss(p) ? "one Boss bar" : "its Max HP"}), 2 sizes bigger, Max Moves.`,
+      onclick:() => { if(!dynamaxStart(p)) return; persist(); toast(`\u{1F534} ${ownerLabel(p)} DYNAMAXES — +${p.dmax.pool} HP, ${DMAX_TURNS} turns, Max Moves`); onChanged && onChanged(); } }, "\u{1F534} Dynamax"));
+    wrap.append(el("span", { class:"muted small" }, "GM · 3 turns · +1 HP bar · Max Moves"));
+    return wrap;
+  }
+  wrap.append(el("span", { class:"kv", style:"color:var(--bad);font-weight:800" }, `DYNAMAXED — ${p.dmax.left}/${p.dmax.turns} turns left`));
+  wrap.append(el("button", { class:"btn-secondary", style:"padding:3px 8px", title:"one more turn of Dynamax",
+    onclick:() => { p.dmax.left++; p.dmax.turns = Math.max(p.dmax.turns, p.dmax.left); persist(); onChanged && onChanged(); } }, "+1 turn"));
+  wrap.append(el("button", { class:"btn-secondary", style:"padding:3px 8px", title:"end Dynamax now (drops the extra HP bar, shrinks back)",
+    onclick:() => { dynamaxEnd(p); persist(); onChanged && onChanged(); } }, "✕ End"));
+  const rows = (p.moves || []).map(n => moveByName.get(n)).filter(Boolean)
+    .map(mv => { const x = dynamaxMove(p, mv); return `${mv.name} → ${x.name}${x.damageBase ? " (DB " + x.damageBase + ")" : ""}`; });
+  if(rows.length) wrap.append(el("div", { class:"muted small", style:"flex-basis:100%" }, "Max Moves: " + rows.join(" · ")));
   return wrap;
 }
 /* ---------- Meloetta: Aria <-> Step (Pirouette) Forme ----------
@@ -30487,6 +30585,7 @@ function openMoveRoll(p, m, sp, opts={}){
   /* 🎀 Contest Mode: the Move performs its Contest Effect instead (contest.js) */
   if(typeof contestInterceptMove==="function" && contestInterceptMove(p, m, sp, opts)) return;
   { const lk = moveLockReason(p, m); if(lk && !p.unlocked){ toast(`\u{1F512} ${ownerLabel(p)} can't use ${m.name} \u2014 ${lk}`); return; } }
+  if(inDynamax(p)) m = dynamaxMove(p, m);          // \u{1F534} Dynamaxed: every Move rolls as its Max Move
   /* Metronome does not resolve as itself: roll the dex first, then come back through here
      with whatever came up (opts.viaMetronome) and roll THAT for real. */
   if(isMetronomeMove(m) && !opts.viaMetronome) return openMetronome(p, m, sp, opts);
@@ -44912,6 +45011,7 @@ function encounterMonCard(enc, p, list, trainer){
   nw.append(wishiwashiFormeControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(meloettaFormeControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(aegislashStanceControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
+  nw.append(dynamaxControl(p, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(commanderControl(p, sp, ()=>{ renderEncounters(); }, saveEnc));
   nw.append(el("div",{class:"small muted",style:"margin-top:2px"}, `Atk ${d.eff.atk} · SpA ${d.eff.spatk} · Def ${d.eff.def} · SpD ${d.eff.spdef} · Spd ${d.eff.spd}`));
   nw.append(el("div",{class:"small muted",style:"margin-top:2px"}, `Evasion — Phys +${d.physEva} · Spec +${d.specEva} · Speed +${d.spdEva}`
@@ -57080,6 +57180,7 @@ function advanceInitiative(map, meta, dir, opts){
   const typeEnded = dir>0 ? tickTypeModTurns(map, endId, endingSeq, startId, meta.initSeq||0) : [];
   const hookLines = dir>0 ? runAbilityTurnHooks(map, endId, (!opts.noStart && list[idx] && list[idx].act===0) ? list[idx].token : null) : [];
   const pendDue = dir>0 ? tickPendingTurns(map, endId, endingSeq, startId, meta.initSeq||0) : [];
+  const dmaxLines = dir>0 ? tickDynamaxTurns(map, endId) : [];   // \u{1F534} Dynamax: 3 of its own turns
   const perishLines = (dir>0 && !opts.noStart) ? tickPerishCount(map, initEntryToken(meta.initTurnId)) : [];   // Perish Song's count, at the start of the turn
   const corpseLines = dir>0 ? corpseTickTurns(map, meta, endId, endingSeq, startId, meta.initSeq||0, wrapped) : [];   // THE HOLY CORPSE: timed chips, the Scales' 3 rounds
   // Optimistic: repaint the board NOW so the turn advances instantly, then sync in the background
@@ -57091,6 +57192,7 @@ function advanceInitiative(map, meta, dir, opts){
   if(typeEnded.length) toast(`⌛ Type change ended: ${typeEnded.join(" · ")}`);
   hookLines.forEach(l => toast(`✨ ${l}`));
   if(pendDue.length) toast(`⏳ ${pendDue.join(" · ")}`);
+  if(dmaxLines.length) toast(`\u{1F534} ${dmaxLines.join(" · ")}`);
   if(perishLines.length) toast(perishLines.join(" · "));
   if(corpseLines.length) toast(`\u{1F56F} ${corpseLines.join(" · ")}`);
   if(skipLine) toast(skipLine);

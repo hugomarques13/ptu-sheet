@@ -68,12 +68,26 @@ function casinoRand(n){                        // unbiased 0..n-1
   do { crypto.getRandomValues(a); } while(a[0] >= lim);
   return a[0] % n;
 }
+/* 🧪 GM TEST MODE (2026-12-13): a throwaway sandbox trainer that lives only in THIS tab's memory — not in cloud.byId, never
+   saved, never synced, so the GM can play every tab with fake money and no player sees or is touched by it. Only the GM
+   gets the toggle; reloading the page throws the sandbox away. */
+let casinoTest = false, casinoTestRow = null;
+function casinoTestSheet(){
+  if(!casinoTestRow){
+    const tr = newTrainer(); tr.name = "🧪 Test trainer"; tr.money = 200000;
+    casinoTestRow = { id:"__casino_test", owner_name:"test", data:{ name:"🧪 Test trainer", trainer:tr } };
+  }
+  return casinoTestRow;
+}
+const casinoIsTest = row => !!row && row.id === "__casino_test";
 function casinoBuyer(){
+  if(casinoTest && cloud.isGM) return casinoTestSheet();
   const rows = shopBuyerRows();
   return rows.find(r=>r.id===casinoBuyerId) || rows.find(r=>ownsRow(r)) || rows[0] || null;
 }
 function casinoCoinsOf(t){ const n = Math.floor(Number(t && t.casinoCoins)); return n > 0 ? n : 0; }
 function casinoSaveSoon(row){
+  if(casinoIsTest(row)) return;                 // the sandbox is never written anywhere
   clearTimeout(casinoTimers[row.id]);
   casinoTimers[row.id] = setTimeout(()=>{ cloudUpsert(row).then(ok=>{ if(!ok) toast("⚠ Sync issue — it'll reconcile on the next change"); }); }, 450);
 }
@@ -318,12 +332,17 @@ function casinoClaim(row, p){
 function casinoRender(){
   if(!casinoNode) return;
   const box = casinoNode;
-  const rows = shopBuyerRows(), row = casinoBuyer();
-  if(row) casinoBuyerId = row.id;
+  const row = casinoBuyer(), rows = casinoIsTest(row) ? [row] : shopBuyerRows();
+  if(row && !casinoIsTest(row)) casinoBuyerId = row.id;
   box.replaceChildren();
   const head = el("div",{class:"csn-head"}, el("span",{style:"font-weight:800;font-size:13px"},"🎰 Lucky Mirage Casino"), el("span",{style:"flex:1"}),
+    cloud.isGM ? el("button",{class:"csn-x",title:casinoTest ? "leave test mode (back to the real sheets)" : "GM test mode: play with a throwaway trainer; nothing is saved, no player sees it",
+      style:casinoTest ? "background:#2e7d32;color:#fff;border-radius:6px;padding:0 6px" : "padding:0 6px",
+      onclick:()=>{ if(casinoSpinning) return; casinoTest = !casinoTest; casinoBets = {}; casinoNote = ""; casinoRender(); }}, casinoTest ? "🧪 test ON" : "🧪") : "",
     el("button",{class:"csn-x",title:"close",onclick:()=>{ casinoOpen=false; casinoMountRefresh(); }},"✕"));
   box.append(head); casinoDrag(head, box);
+  if(casinoTest && cloud.isGM) box.append(el("div",{class:"small",style:"padding:4px 8px;background:#fff3cd;color:#664d03;font-weight:700"},
+    "🧪 TEST MODE — a throwaway trainer. Nothing is saved or synced; players see nothing. Reload to reset."));
   if(!row){ box.append(el("div",{class:"csn-body small muted"},"No sheet to play with.")); return; }
   const who = el("div",{class:"csn-who"});
   if(rows.length > 1){
