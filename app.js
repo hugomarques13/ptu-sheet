@@ -21905,7 +21905,10 @@ function addPokeEdge(p, sp, name){
   if(pairs) openPokeEdgeArgPicker(def.argLabel || `${name} — choose`, pairs, commit);
   else commit("");
 }
+/* a bought Poké Edge is permanent for a player - only the GM can drop one (a cloud player never sees the ×) */
+const pokeEdgeLocked = () => mode === "cloud" && !isGM();
 function removePokeEdge(p, sp, e){
+  if(pokeEdgeLocked()){ toast("Only the GM can remove a Poké Edge."); return; }
   const def = POKE_EDGE_DEFS[e.name];
   if(!confirm(`Drop ${pokeEdgeLabel(e)}?`
     + (e.tp ? `\n${e.tp} Tutor Point${e.tp===1?"":"s"} are refunded.` : "")
@@ -21961,7 +21964,7 @@ function pokeEdgesCard(p, sp){
     row.append(el("summary",{},
       el("span",{style:"color:var(--ink)"}, pokeEdgeLabel(e)),
       el("span",{class:"muted small",style:"margin-left:8px"}, e.tp ? `${e.tp} TP` : (e.free?"🔓 free":"free")),
-      el("button",{class:"x",style:"float:right;cursor:pointer;color:var(--muted)",
+      pokeEdgeLocked() ? "" : el("button",{class:"x",style:"float:right;cursor:pointer;color:var(--muted)",
         title:e.tp?`remove — refunds ${e.tp} Tutor Point${e.tp===1?"":"s"}`:"remove",
         onclick:ev=>{ ev.preventDefault(); removePokeEdge(p, sp, e); }},"×")));
     const live = def && def.live ? peSafe(()=>def.live(p, sp, e), "") : "";
@@ -21976,7 +21979,7 @@ function pokeEdgesCard(p, sp){
     if(pushed.length) card.append(el("div",{class:"small",style:"margin-top:6px;color:var(--accent);font-weight:600"},
       `\u{1F95A} Pusher (its Trainer's Feature) grants these free, and they are live: ${pushed.map(pokeEdgeLabel).join(", ")}`)); }
   card.append(el("div",{class:"small muted",style:"margin-top:8px"},
-    "Core p.72 — a Poké Edge is bought with Tutor Points and is permanent; dropping one here refunds its points "
+    "Core p.72 — a Poké Edge is bought with Tutor Points and is permanent; only the GM can drop one, which refunds its points "
     + "and takes its effect back off the sheet. ⚙ is applied for you, 📋 is tracked for you to say at the table. "
     + "Prerequisites are checked; a GM can tick 🔓 above to ignore them (and pay nothing)."));
   return card;
