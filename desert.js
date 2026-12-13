@@ -197,7 +197,7 @@ function desertScaleFight(f, st){
 }
 function desertMonSpec(m){
   const s = { s:m.s, lv:m.lv };
-  ["nick","boss","mega","abil","moves","held","role","tutor","nature","image","phases","size","rekindle"].forEach(k => { if(m[k] != null) s[k] = m[k]; });
+  ["nick","boss","mega","abil","moves","held","role","tutor","nature","image","megaImage","phases","size","rekindle"].forEach(k => { if(m[k] != null) s[k] = m[k]; });
   if(m.swarm && m.swarm > 1) s.swarm = m.swarm;
   return s;
 }

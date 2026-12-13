@@ -44029,6 +44029,7 @@ function gauntletMon(spec){
   if(spec.mega && getSpecies(spec.mega)) megaEvolve(p, spec.mega, ()=>{});
   if(spec.boss){ toggleBoss(p); p.boss.actions = spec.boss; p.boss.curBar = spec.boss; normBoss(p); }
   if(spec.image) p.image = spec.image;
+  if(spec.megaImage) p.megaImage = spec.megaImage;   // the Mega form's own picture (p.megaImage, shown while p.mega)
   if(Array.isArray(spec.phases) && spec.phases.length){
     p.phases = spec.phases.map(ph => Object.assign({}, ph));
     p.phaseBaseLv = p.level || spec.lv || 1;
