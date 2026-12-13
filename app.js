@@ -557,8 +557,8 @@ const TRAINING_DEFS = [
    it prints the Accuracy/Evasion the current total is worth against a Tagged foe, so the GM never
    has to halve-and-round in their head mid-round. */
 function momentumRow(p, onChange){
-  const cur = momentumOf(p), stored = Math.max(0, Math.min(MOMENTUM_MAX, p.momentum||0));
-  const fainted = cur !== stored;
+  const cur = momentumOf(p), stored = cur;
+  const fainted = p.currentHP != null && p.currentHP <= 0;
   const wrap = el("div",{class:"inline small",style:"gap:8px;align-items:center;flex-wrap:wrap"});
   const set = n => { setMomentum(p, n); onChange(); };
   wrap.append(el("span",{class:"muted",style:"font-weight:700"},"⚡ Momentum"));
@@ -806,7 +806,10 @@ function dedupeNameList(arr){
    GM can still see what it was carrying, which is friendlier than silently zeroing the field. */
 const MOMENTUM_MAX = 6;
 function momentumOf(p){
-  if(!p || (p.currentHP != null && p.currentHP <= 0)) return 0;
+  if(!p) return 0;
+  /* "All Momentum is lost when your Pokemon Faints" — so a Faint really zeroes the stored number (healing it
+     back up mid-fight must NOT hand the Momentum back). */
+  if(p.currentHP != null && p.currentHP <= 0){ if(p.momentum) p.momentum = 0; return 0; }
   return Math.max(0, Math.min(MOMENTUM_MAX, p.momentum||0));
 }
 function setMomentum(p, n){ p.momentum = Math.max(0, Math.min(MOMENTUM_MAX, Math.round(n)||0)); }
@@ -817,8 +820,98 @@ function duelistMomentumBonus(p){ return hasStatus(p,"focused") ? Math.ceil(mome
 /* is this Pokemon commanded by a Duelist? — the encounter card knows its trainer, a party Pokemon
    is looked up the same way the rest of the sheet does */
 function isDuelistMon(p, trainer){
-  const t = trainer || (typeof charOfMon === "function" ? (charOfMon(p)||{}).trainer : null);
+  const t = trainer || duelistTrainerOf(p);
   return !!(t && trainerHasClass(t, "Duelist"));
+}
+/* the Trainer a Pokemon answers to: a party Pokemon via its sheet, an NPC's via the encounter that holds it */
+function duelistTrainerOf(p){
+  if(!p) return null;
+  try{
+    const c = typeof charOfMon === "function" ? charOfMon(p) : null;
+    if(c && c.trainer) return c.trainer;
+    for(const e of ((typeof encList === "function" ? encList() : (state && state.encounters)) || []))
+      for(const tr of (e.trainers || [])) if(tr && (tr.pokemon || []).includes(p)) return tr.trainer || null;
+  }catch(e){}
+  return null;
+}
+/* +n Momentum, capped at 6, and a Fainted Pokemon gains nothing. Returns the line to show ("" = nothing
+   happened). Already at the cap is NOT silent: that is exactly Seize The Moment's trigger. */
+function momentumGain(p, n, why){
+  if(!p || !(n > 0)) return "";
+  if(p.currentHP != null && p.currentHP <= 0) return "";
+  const cur = momentumOf(p), name = ownerLabel(p);
+  if(cur >= MOMENTUM_MAX){
+    const t = duelistTrainerOf(p);
+    return `\u26A1 ${name} would gain Momentum but is already at ${MOMENTUM_MAX}`
+      + (t && hasFeatureLoose(t, "Seize The Moment") ? " \u2014 Seize The Moment can fire!" : "");
+  }
+  const to = Math.min(MOMENTUM_MAX, cur + n);
+  setMomentum(p, to);
+  return `\u26A1 ${name} +${to - cur} Momentum (${to}/${MOMENTUM_MAX})${why ? ` \u2014 ${why}` : ""}`;
+}
+/* Directed Focus: "your Pokemon with the Exploit or Tolerance Ability ..." */
+function duelistDirectedFocus(p){
+  const t = duelistTrainerOf(p);
+  return !!(t && hasFeatureLoose(t, "Directed Focus") && (monHasAbility(p, "Exploit") || monHasAbility(p, "Tolerance")));
+}
+/* a Pokemon was the target of an [Orders] (Directed Focus pays +1 after the Order resolves) */
+function directedFocusOrder(p){
+  return (p && isDuelistMon(p) && duelistDirectedFocus(p)) ? momentumGain(p, 1, "Directed Focus: targeted by an Order") : "";
+}
+/* any foe on the table carrying the Tagged chip (GM-side chips; a player may not see the encounter list) */
+function tagChipExists(){
+  const has = o => !!(o && Array.isArray(o.statuses) && o.statuses.includes("tagged"));
+  try{
+    for(const e of ((typeof encList === "function" ? encList() : (state && state.encounters)) || [])){
+      if((e.mons || []).some(has)) return true;
+      for(const tr of (e.trainers || [])){ if(has(tr.trainer) || (tr.pokemon || []).some(has)) return true; }
+    }
+  }catch(err){}
+  return false;
+}
+/* does this Duelist's Pokemon have a Tag to fight against? (the Trainer's own record, or a chip on a foe) */
+function duelistTagActive(p){
+  const t = duelistTrainerOf(p);
+  return !!((t && t.tagTok) || tagChipExists());
+}
+/* is THIS token the Tagged foe? */
+function duelistIsTagged(p, defTok, V){
+  if(V && hasStatus(V, "tagged")) return true;
+  const t = duelistTrainerOf(p);
+  return !!(t && t.tagTok && defTok && t.tagTok.id && t.tagTok.id === defTok.id);
+}
+/* The end of a Combat round: every Duelist Pokemon on the board that is still standing gains +1 Momentum.
+   Called from both round boundaries (the initiative list wrapping, and the GM's \u21BA New round). */
+function duelistRoundTick(map){
+  const lines = [], seen = new Set();
+  combatTokens(map).forEach(tok => {
+    if(!tok || !tok.link) return;
+    const L = tokenLinked(tok), o = (L && !L.missing) ? L.obj : null;
+    if(!o || seen.has(o)) return; seen.add(o);
+    if(tokenHp(tok).kind !== "pokemon" || !isDuelistMon(o)) return;
+    const ln = momentumGain(o, 1, "end of the round");
+    if(ln){ lines.push(ln); commitTokenSource(tok).catch(() => {}); }
+  });
+  return lines;
+}
+/* A damaging hit just landed (the \u{1F4A5} Apply): +1 Momentum for hitting the Tagged foe, and Directed Focus's
+   +1 for dealing OR taking Super-Effective damage. Returns the lines for the result card. */
+async function duelistOnHit(A0, atkTok, defTok, br){
+  const out = [];
+  if(!br || br.mult === 0 || br.shielded) return out;
+  const V = tokenHp(defTok).obj;
+  const se = br.mult > 1;
+  if(A0 && isDuelistMon(A0)){
+    let ch = false;
+    if(duelistIsTagged(A0, defTok, V)){ const l = momentumGain(A0, 1, "hit the Tagged foe"); if(l){ out.push(l); ch = true; } }
+    if(se && duelistDirectedFocus(A0)){ const l = momentumGain(A0, 1, "Directed Focus: Super-Effective hit"); if(l){ out.push(l); ch = true; } }
+    if(ch){ try{ if(atkTok && atkTok.link) await commitTokenSource(atkTok); else save(); }catch(e){} }
+  }
+  if(V && V !== A0 && se && isDuelistMon(V) && duelistDirectedFocus(V)){
+    const l = momentumGain(V, 1, "Directed Focus: took a Super-Effective hit");
+    if(l){ out.push(l); try{ await commitTokenSource(defTok); }catch(e){} }
+  }
+  return out;
 }
 /* Tagging a foe unTags every other creature on the table — "Only one foe can be Tagged this way at
    a time. If a new Foe is Tagged, all other Tags are lost." Walks the encounter the chip was pressed
@@ -6459,6 +6552,7 @@ function applyEndScene(c){
   delete c.trainer.bottled;                        // "At the end of a Scene, all items lose their Charge" (Bottled Lightning)
   channelerEndScene(c.trainer);                    // a Channeler's Imprints and Spirit Boosts hand their Bound AP back with the Scene; the Channels themselves aren't Scene-bound and stay
   if(c.trainer.dmaxGift) dynamaxGiftEnd(c.trainer, null, true);
+  delete c.trainer.tagTok;                         // a Duelist's Tag doesn't outlast the Scene
   delete c.trainer.fightOn;                        // Fight On and On is a combat-long refusal to drop; the fight is over
   c.trainer.sageBlessings = []; delete c.trainer.divineWind;   // a Sage's Blessings last the encounter; Divine Wind's once-per-type resets
   // Combat Stages set by hand and Volatile afflictions don't outlast the Scene (Core p.234/p.245).
@@ -6470,6 +6564,7 @@ function applyEndScene(c){
   (c.pokemon||[]).forEach(p => { normPokemon(p); p.tempHP = 0; p.buffs = []; resetUses(p, "scene");
     delete p.tasteLog;                 // this Scene's trade-ins, for Complex Aftertaste
     delete p.momentum;                 // Duelist Momentum doesn't outlast the fight (Core Extras)
+    delete p.manual3; delete p.eleven; // Duelist's Manual's 3-Momentum use is once per Scene; Expend Momentum's auto-11 is a one-fight promise
     delete p.critMoment;               // Critical Moment triples [Training] for a turn, not a Scene
     delete p.perseveranceUsed;         // Perseverance is once per Scene per Pokemon
     delete p.typeRefreshed;            // Type Refresh is once per target per Scene
@@ -31000,7 +31095,11 @@ function openMoveRoll(p, m, sp, opts={}){
      Tagged foe — the roll has no idea who is being shot at, so it asks. Off by default; ticking it
      reopens the roll the same way the Versatile switch does. */
   const duelMom  = isDuelistMon(p) ? duelistMomentumBonus(p) : 0;
-  const vsTagged = duelMom > 0 && !!opts.vsTagged;
+  /* the Duelist Feature: "as long as a Foe is Tagged, they do not benefit from Focused Training's Accuracy Bonus
+     against other foes" — so once a Tag exists, the tick-box (default ON, the Tag is usually who you're hitting)
+     decides whether Focused's +1 applies at all */
+  const duelTagOn = !!(hasStatus(p,"focused") && isDuelistMon(p) && duelistTagActive(p));
+  const vsTagged = (duelMom > 0 || duelTagOn) && (opts.vsTagged !== undefined ? !!opts.vsTagged : duelTagOn);
   const twCtx = teamworkAllies(p, m);
   /* Teamwork: the picked foe decides it (a holder stands adjacent to it); a hand-ticked box overrides, and with no
      Map behind the roll the tick is all there is. */
@@ -31009,7 +31108,7 @@ function openMoveRoll(p, m, sp, opts={}){
   const twAuto = !!(twTok && twCtx.adjacentTo(twTok));
   const teamworkOn = twCtx.any && (opts.teamwork !== undefined ? !!opts.teamwork : twAuto);
   const wx = weatherRollMods(p, m, mtype);      // current Weather Condition(s) (Core p.342) — Climate Control can hold two
-  const accCS = (d.cs.acc||0) + abilAcc.acc + (hasStatus(p,"focused")?1*trainingMult(p):0) + (vsTagged?duelMom:0) + (teamworkOn?2:0) + (wx.acc||0) + roomAcc();      // Accuracy CS (Core p.234) + ability Accuracy mods + Focused Training + Duelist Momentum + Extreme Sandstorm + Gravity's +2
+  const accCS = (d.cs.acc||0) + abilAcc.acc + (hasStatus(p,"focused") && !(duelTagOn && !vsTagged) ? 1*trainingMult(p):0) + (vsTagged?duelMom:0) + (teamworkOn?2:0) + (wx.acc||0) + roomAcc();      // Accuracy CS (Core p.234) + ability Accuracy mods + Focused Training + Duelist Momentum + Extreme Sandstorm + Gravity's +2
   const tx = terrainRollMods(p, m, mtype);      // current Terrain(s) in play — any number can stack
   /* The AC this roll is checked against: the Move's printed AC, minus any Accuracy Training
      bought for it with Tutor Points ("permanently lowered by 1"), with the Weather's own
@@ -31154,7 +31253,7 @@ function openMoveRoll(p, m, sp, opts={}){
 
   /* --- Duelist: is this shot going at the Tagged foe? Half Momentum, rounded up, to Accuracy (and
      the same to Evasion, which is the defender's side of the round and applies by itself). --- */
-  if(duelMom > 0){
+  if(duelMom > 0 || duelTagOn){
     const card = el("div",{class:"card",style:`background:var(--panel);border:1px solid ${vsTagged?"var(--accent)":"var(--line)"};margin:0 0 12px`});
     const lbl = el("label",{style:"display:flex;gap:8px;align-items:flex-start;cursor:pointer"});
     const cb = el("input",{type:"checkbox"}); cb.checked = vsTagged;
@@ -31162,8 +31261,9 @@ function openMoveRoll(p, m, sp, opts={}){
     lbl.append(cb, el("div",{},
       el("div",{class:"small",style:"font-weight:700"}, `⚡ Duelist — is the target Tagged?`),
       el("div",{class:"small muted"}, vsTagged
-        ? `Yes — +${duelMom} Accuracy on this roll (${momentumOf(p)} Momentum, halved and rounded up), and +${duelMom} Evasion against that foe.`
-        : `${momentumOf(p)} Momentum banked — tick this if the target carries the Tag for +${duelMom} Accuracy. Note that while any foe is Tagged, Focused Training's Accuracy bonus does NOT apply against anyone else.`)));
+        ? (duelMom > 0 ? `Yes — +${duelMom} Accuracy on this roll (${momentumOf(p)} Momentum, halved and rounded up), and +${duelMom} Evasion against that foe.`
+                       : "Yes — Focused Training's +1 Accuracy still applies against the Tagged foe (no Momentum banked yet).")
+        : `${momentumOf(p)} Momentum banked — tick this if the target carries the Tag${duelMom > 0 ? ` for +${duelMom} Accuracy` : ""}. Unticked, Focused Training's +1 Accuracy is OFF too: while a foe is Tagged it only works against the Tagged foe.`)));
     card.append(lbl); body.append(card);
   }
   if(twCtx.any){
@@ -32058,8 +32158,8 @@ function openMoveRoll(p, m, sp, opts={}){
     const accBits = []; if(bm.acc) accBits.push(`${bm.acc>0?"+":"−"}${Math.abs(bm.acc)} buffs`);
     if(pureAccCS) accBits.push(`${pureAccCS>0?"+":"−"}${Math.abs(pureAccCS)} Accuracy CS`);
     abilAcc.why.forEach(w=>accBits.push(w));
-    if(hasStatus(p,"focused")) accBits.push("+1 Focused");
-    if(vsTagged) accBits.push(`+${duelMom} Momentum (Tagged)`);
+    if(hasStatus(p,"focused") && !(duelTagOn && !vsTagged)) accBits.push("+1 Focused");
+    if(vsTagged && duelMom) accBits.push(`+${duelMom} Momentum (Tagged)`);
     if(teamworkOn) accBits.push("+2 Teamwork");
     // Critical Hit Range (Core p.235): widened by move/ability (critT) and by active buffs (bm.crit)
     const effCritT = Math.max(2, critT - (bm.crit||0) - creaCrit());
@@ -34151,6 +34251,7 @@ function openGiveOrder(t, f, def, rerender){
         t.uses = t.uses||{}; t.uses[b.key] = Math.min(b.max, (t.uses[b.key]||0)+1);
       });
       chosen.forEach(x=>addBuff(x.obj, def.key));
+      chosen.forEach(x=>{ const g = directedFocusOrder(x.obj); if(g) toast(g); });   // 🎯 Directed Focus
       if(left!=null){ t.uses = t.uses||{}; t.uses[key] = Math.min(info.max, (t.uses[key]||0)+1); }
       save(); closeModal();
       // a target that lives on someone else's sheet has to be written back through its token
@@ -37230,20 +37331,55 @@ function duelistCard(t, rerender, persist){
   const card = classCard("🎯", "Duelist", "Core pp.62-63");
   const has = n => hasFeatureLoose(t, n);
   const mons = trainerOwnMons(t);
-  const withMomentum = mons.filter(p => hasStatus(p, "focused"));
-  classBit(card, "Tag a foe from its status chips (only one foe at a time, table-wide), keep a Pokémon Focused with "
-    + "Focused Training, and its Momentum stepper turns into +½ Momentum Accuracy & Evasion against that Tag — the "
-    + "roll offers it as a tick-box, because only you know who is being swung at.");
-  if(!mons.length) classBit(card, "This Trainer has no Pokémon on their list yet, so everything below has nothing to target.");
-  else classBit(card, "Momentum right now: " + (mons.map(p => `${ownerLabel(p)} ${momentumOf(p)}/${MOMENTUM_MAX}`
-    + (hasStatus(p, "focused") ? " (Focused)" : "")).join(" · ") || "—"));
+  const touch = () => { saveFn(); redraw(); };
+
+  classBit(card, "Momentum runs itself: +1 at the end of every round (the Map's ▶ past the last turn, or ↺ New round), "
+    + "+1 for hitting the Tagged foe or a Super-Effective hit with Directed Focus — all straight from the 💥 Apply — and "
+    + "it vanishes on a Faint, a recall, or the end of combat. The stepper below is only for corrections.");
+
+  /* ---- the Tag ---- */
+  const tagRow = el("div", { class:"inline", style:"gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0" });
+  const tagNow = t.tagTok ? t.tagTok.name : null;
+  tagRow.append(el("span", { style:"font-weight:700" }, "🎯 Tagged foe:"),
+    el("span", { class: tagNow ? "kv" : "muted" }, tagNow || "nobody"),
+    el("button", { class:"btn-primary", title:"Swift Action, At-Will — Tag a foe (a new Tag drops the old one)",
+      onclick:() => openTagFoe(t, redraw, saveFn) }, tagNow ? "🎯 Re-Tag" : "🎯 Tag a foe"));
+  if(tagNow) tagRow.append(el("button", { class:"btn-secondary", onclick:() => setDuelistTag(t, null, redraw, saveFn) }, "Clear Tag"));
+  card.append(tagRow);
+  if(tagNow) classBit(card, "While a foe is Tagged, Focused Training's +1 Accuracy only works against that foe — the Move roll asks "
+    + "“is the target Tagged?” (ticked by default) and drops the +1 when you untick it.");
+
+  /* ---- every Pokémon: Focused, Momentum, Ability ---- */
+  if(!mons.length) classBit(card, "This Trainer has no Pokémon on their team yet, so everything below has nothing to target.");
+  mons.slice(0, 8).forEach(p => {
+    const box = el("div", { style:"border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:6px 0" });
+    const abil = ["Exploit", "Tolerance"].filter(a => monHasAbility(p, a));
+    const foc = hasStatus(p, "focused");
+    box.append(el("div", { class:"inline", style:"gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px" },
+      el("span", { style:"font-weight:700" }, ownerLabel(p)),
+      ...abil.map(a => el("span", { class:"kv" }, a)),
+      el("button", { class:"trainingchip" + (foc ? " on" : ""),
+        title:"Focused Training — Momentum only turns into Accuracy / Evasion while the Pokémon is Focused (and Expend Momentum only targets Focused Pokémon)",
+        onclick:() => { toggleStatus(p, "focused"); touch(); } }, foc ? "✔ Focused" : "Focus it"),
+      p.eleven ? el("button", { class:"linkbtn", title:"Expend Momentum armed an automatic 11 on one d20 of their next turn — press when it has been used",
+        onclick:() => { delete p.eleven; touch(); } }, "🎲 auto-11 armed — used it") : ""));
+    box.append(momentumRow(p, touch));
+    card.append(box);
+  });
+  if(mons.length > 8) classBit(card, `…and ${mons.length - 8} more not shown.`);
+
+  /* ---- the Features that pay out of Momentum ---- */
+  const ready = mons.some(p => momentumOf(p) >= MOMENTUM_MAX);
   const row = el("div", { class:"inline", style:"gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0" });
-  if(has("Effective Methods")) row.append(el("button", { class:"btn-primary",
+  if(has("Effective Methods")) row.append(el("button", { class:"btn-secondary",
     title:"At-Will, Extended — 2 Tutor Points for the Exploit or Tolerance Ability, once per Pokémon",
     onclick:() => openEffectiveMethods(t, redraw, saveFn) }, "🧬 Effective Methods"));
   if(has("Expend Momentum")) row.append(el("button", { class:"btn-secondary",
-    title:"At-Will, Standard — spend 1, 2 or 3 Momentum; the sheet moves the counter and the Move use",
+    title:"At-Will, Standard [Orders] — spend 1, 2 or 3 Momentum; the sheet moves the counter and the Move use",
     onclick:() => openExpendMomentum(t, redraw, saveFn) }, "💠 Expend Momentum"));
+  if(has("Duelist's Manual")) row.append(el("button", { class:"btn-secondary",
+    title:"2 AP, Standard [Orders] — a bigger effect for 1 / 2 / 3 Momentum, WITHOUT spending it",
+    onclick:() => openDuelistsManual(t, redraw, saveFn) }, "📘 Duelist's Manual"));
   if(has("Type Methodology")){
     const u = featUses(t, "Type Methodology");
     row.append(el("button", { class:"btn-secondary",
@@ -37253,20 +37389,122 @@ function duelistCard(t, rerender, persist){
   }
   if(has("Seize The Moment")){
     const u = featUses(t, "Seize The Moment");
-    row.append(el("button", { class:"btn-secondary",
+    row.append(el("button", { class: ready ? "btn-primary" : "btn-secondary",
       title:"Scene x2, Free — cash a full 6 Momentum for an Interrupt attack that can't whiff",
-      onclick:() => openSeizeTheMoment(t, redraw, saveFn) }, "⚡ Seize The Moment"));
+      onclick:() => openSeizeTheMoment(t, redraw, saveFn) }, ready ? "⚡ Seize The Moment — READY" : "⚡ Seize The Moment"));
     row.append(el("span", { class:"small muted" }, u.left != null ? `${u.left} of ${u.max} left` : ""));
   }
   if(row.childNodes.length) card.append(row);
-  if(has("Directed Focus")) classBit(card, "Directed Focus (Static): your Exploit / Tolerance Pokémon gain +1 Momentum "
-    + "whenever they're targeted by an [Order], deal Super-Effective damage, or take it. Step the counter up on its own "
-    + "row — the sheet can't see effectiveness happening on somebody else's roll.");
+  if(has("Directed Focus")) classBit(card, "Directed Focus is automatic: an Exploit / Tolerance Pokémon gains +1 Momentum when it's the "
+    + "target of an Order you give from here, or deals / takes Super-Effective damage through the 💥 Apply.");
   if(has("Focused Training") || has("Inspired Training") || has("Agility Training"))
-    classBit(card, "The [Training] statuses are real conditions here: tick Focused / Inspired / Agile on the Pokémon's own "
-      + "status chips and the +1 Accuracy, +1 Evasion and +4 Initiative are applied by the engine from then on.");
+    classBit(card, "The [Training] statuses are real conditions: tick Focused / Inspired / Agile on a Pokémon's status chips and the "
+      + "+1 Accuracy, +1 Evasion and +4 Initiative are applied by the engine from then on.");
   classFeatureRows(card, t, "Duelist", rerender, persist);
   return card;
+}
+/* ---- the Tag ----
+   "The Foe becomes Tagged; or if the foe is already Tagged, the foe loses the Tag. Only one foe can be Tagged this
+   way at a time. If a new Foe is Tagged, all other Tags are lost." The Duelist's own sheet remembers WHO (t.tagTok:
+   token id + name), so a player can Tag a foe whose sheet they cannot write to; when the chip can be written it is
+   put on the foe too, so the whole table sees it. */
+function duelistFoeList(){
+  const out = [], seen = new Set();
+  let map = null; try{ map = (typeof currentMapForView === "function") ? currentMapForView() : null; }catch(e){}
+  combatTokens(map).forEach(tok => {
+    if(!tok || !tok.link || tokenSide(tok) !== "enemy") return;
+    const L = tokenLinked(tok) || {}, obj = L.missing ? null : (L.obj || null);
+    if(obj && seen.has(obj)) return; if(obj) seen.add(obj);
+    out.push({ id:tok.id, tok, obj, label: tokenHp(tok).name || (obj ? ownerLabel(obj) : "Foe") });
+  });
+  if(!out.length && isGM()){
+    for(const e of (encList() || [])){
+      (e.mons || []).forEach(p => out.push({ id:null, tok:null, obj:p, label:ownerLabel(p) }));
+      (e.trainers || []).forEach(tr => {
+        if(tr.trainer) out.push({ id:null, tok:null, obj:tr.trainer, label:ownerLabel(tr.trainer) });
+        (tr.pokemon || []).forEach(p => out.push({ id:null, tok:null, obj:p, label:ownerLabel(p) }));
+      });
+    }
+  }
+  return out;
+}
+async function setDuelistTag(t, f, rerender, persist){
+  clearOtherTags(f && f.obj ? f.obj : null);                 // every other Tag is lost (null = lift them all)
+  if(f){
+    if(f.obj){ f.obj.statuses = f.obj.statuses || []; if(!f.obj.statuses.includes("tagged")) f.obj.statuses.push("tagged"); }
+    t.tagTok = { id:f.id, name:f.label };
+  } else delete t.tagTok;
+  try{ persist(); }catch(e){}
+  if(isGM()) try{ saveEnc(); }catch(e){}
+  if(f && f.tok) try{ await commitTokenSource(f.tok); }catch(e){}
+  toast(f ? `🎯 ${f.label} is Tagged` : "Tag cleared");
+  closeModal(); (rerender || renderBattle)();
+}
+function openTagFoe(t, rerender, persist){
+  const foes = duelistFoeList();
+  const body = el("div", {});
+  body.append(el("div", { class:"small", style:"margin-bottom:10px" },
+    "At-Will · Swift Action. The foe becomes Tagged; a new Tag drops the old one. Your Pokémon under Focused Training add "
+    + "half their Momentum (rounded up) to Accuracy and Evasion against it."));
+  if(!foes.length) body.append(el("div", { class:"muted" }, "No foes on the board — put the enemy tokens on the Map first."));
+  foes.forEach(f => {
+    const cur = t.tagTok && ((f.id && t.tagTok.id === f.id) || (f.obj && hasStatus(f.obj, "tagged")));
+    body.append(el("div", { class:"moveslot" },
+      el("div", { style:"flex:1;font-weight:700" }, f.label),
+      el("button", { class: cur ? "btn-secondary" : "btn-primary", style:"padding:6px 10px",
+        onclick:() => setDuelistTag(t, cur ? null : f, rerender, persist) }, cur ? "Remove Tag" : "🎯 Tag")));
+  });
+  modal({ title:"🎯 Tag a foe", bodyNode:body, footNodes:[el("button", { class:"btn-secondary", onclick:closeModal }, "Close")] });
+}
+/* Duelist's Manual — 2 AP, [Orders], a Focused Pokémon; the effect needs that much Momentum but SPENDS none */
+const DUELISTS_MANUAL_OPTS = [
+  { n:1, key:"double", label:"1 Momentum — double Tolerance / Exploit and may swap them",
+    note:"Until the end of their next turn the Pokémon doubles its Tolerance / Exploit bonuses and may swap Tolerance for Exploit (or back)." },
+  { n:2, key:"single", label:"2 Momentum — next AoE becomes a single-target attack",
+    note:"Their next Pass, Cone, Close Blast or Burst becomes a single-target Melee attack, or their next Line / Ranged Blast a single-target Ranged attack. On a hit the target is Vulnerable for one full round and its Initiative is 0 until the end of their next turn." },
+  { n:3, key:"ignore", label:"3 Momentum — ignore Confused / Rage / Infatuation / Suppressed (once per Scene)",
+    note:"On their next turn they may act ignoring Confused, Rage, Infatuation and Suppressed, as long as they attempt to attack a Tagged foe." },
+];
+function openDuelistsManual(t, rerender, persist){
+  const saveFn = persist || save, redraw = rerender || renderBattle;
+  const mons = trainerOwnMons(t).filter(p => hasStatus(p, "focused") && momentumOf(p) >= 1);
+  if(!mons.length){ toast("Needs a Pokémon under Focused Training with at least 1 Momentum"); return; }
+  const who = el("select"), what = el("select");
+  mons.forEach((p, i) => who.append(el("option", { value:String(i) }, `${ownerLabel(p)} — ${momentumOf(p)} Momentum`)));
+  const note = el("div", { class:"small", style:"margin-top:8px" });
+  const fill = () => {
+    const p = mons[+who.value || 0]; what.innerHTML = "";
+    DUELISTS_MANUAL_OPTS.forEach(o => {
+      if(o.n > momentumOf(p)) return;
+      if(o.n === 3 && p.manual3) return;
+      what.append(el("option", { value:o.key }, o.label));
+    });
+    if(!what.options.length) what.append(el("option", { value:"" }, "— nothing available —"));
+    show();
+  };
+  const show = () => { const o = DUELISTS_MANUAL_OPTS.find(x => x.key === what.value); note.textContent = o ? o.note : ""; };
+  who.addEventListener("change", fill); what.addEventListener("change", show); fill();
+  const body = el("div", {});
+  body.append(el("div", { class:"small", style:"margin-bottom:10px" },
+    "2 AP · Standard Action · [Orders]. The Pokémon must HAVE the Momentum for the effect, but the Manual doesn't spend it."));
+  body.append(el("label", { class:"field" }, el("span", {}, "Pokémon"), who));
+  body.append(el("label", { class:"field", style:"margin-top:8px" }, el("span", {}, "Effect"), what), note);
+  modal({ title:"📘 Duelist's Manual", bodyNode:body, footNodes:[
+    el("button", { class:"btn-secondary", onclick:closeModal }, "Cancel"),
+    el("button", { class:"btn-primary", onclick:() => {
+      const p = mons[+who.value || 0], o = DUELISTS_MANUAL_OPTS.find(x => x.key === what.value);
+      if(!p || !o){ toast("Pick an effect"); return; }
+      if(o.n > momentumOf(p)){ toast("Not enough Momentum"); return; }
+      if(!apSpend(t, 2)) return;
+      if(o.n === 3) p.manual3 = true;
+      addCustomBuff(p, `Duelist's Manual — ${o.n} Momentum`, {}, o.note);
+      const dfx = directedFocusOrder(p);
+      saveFn(); closeModal();
+      toast(`📘 ${ownerLabel(p)}: ${o.label.split(" — ")[1]} (2 AP)`);
+      if(dfx) setTimeout(() => toast(dfx), 900);
+      redraw();
+    } }, "📘 Use it (2 AP)"),
+  ] });
 }
 /* Effective Methods — "Your Pokemon loses 2 Tutor Points and gains your choice of the Exploit or
    Tolerance Ability. You may only target a Pokemon once with Effective Methods." Modelled exactly
@@ -37389,6 +37627,8 @@ function openExpendMomentum(t, rerender, persist){
         p.uses[k] = Math.max(0, (p.uses[k] || 0) - 1);
       }
       setMomentum(p, momentumOf(p) - o.cost);
+      if(o.key === "eleven") p.eleven = true;
+      const dfx = directedFocusOrder(p); if(dfx) setTimeout(() => toast(dfx), 900);   // [Orders] -> Directed Focus
       saveFn(); closeModal();
       toast(o.key === "eleven"
         ? `💠 ${ownerLabel(p)} spent 2 Momentum — one d20 next turn is an automatic 11`
@@ -57423,6 +57663,7 @@ function advanceInitiative(map, meta, dir, opts){
   if(wrapped){ meta.initRound=(meta.initRound||1)+1; resetMapMovement(map); refreshSwarmRounds(map); }   // round ends → reset movement (like ↺ New round)
   if(wrapped && typeof contestOnRoundWrap==="function") try{ contestOnRoundWrap(meta.initRound); }catch(e){ console.error(e); }   // 🎀 Battle Contest round count
   if(wrapped && typeof stageOnRoundWrap==="function") try{ stageOnRoundWrap(meta.initRound, map); }catch(e){ console.error(e); }   // 🎭 scene changes, the Script (stage.js)
+  if(wrapped) try{ const dl = duelistRoundTick(map); if(dl.length) toast(dl.join(" \u00B7 ")); }catch(e){ console.error(e); }   // 🎯 Duelist: +1 Momentum at the end of the round
   // A forward step ends the previous combatant's turn → expire the buffs THEY cast (on any creature,
   // e.g. a Musician's Songs on allies), at the end of their next turn. Stepping back = correction, no expiry.
   let expired = [];
@@ -59434,6 +59675,7 @@ async function newRound(map){
   resetMapMovement(map); refreshSwarmRounds(map);
   if(typeof contestOnRoundWrap === "function") try{ contestOnRoundWrap(meta.initRound); }catch(e){ console.error(e); }
   if(typeof stageOnRoundWrap === "function") try{ stageOnRoundWrap(meta.initRound, map); }catch(e){ console.error(e); }
+  try{ const dl = duelistRoundTick(map); if(dl.length) toast(dl.join(" \u00B7 ")); }catch(e){ console.error(e); }   // 🎯 Duelist: +1 Momentum at the end of the round
   mapMetaSave(); mapTokensSave(); renderMap();
   toast(`↺ Round ${meta.initRound} — movement reset`);
 }
@@ -63637,6 +63879,7 @@ function attackTargetWidget({ dmg, type, physical, pierceImmune=false, pierceDR=
       (br.coatNotes || []).forEach(t => line.append(el("div",{class:"small",style:"color:var(--accent);font-weight:600"}, t)));
       (br.abNotes || []).forEach(t => line.append(el("div",{class:"small",style:"color:var(--accent);font-weight:600"}, "\u2699 " + t)));
       if(rivalryTxt) line.append(el("div",{class:"small",style:"color:var(--accent);font-weight:600"}, "⚔ " + rivalryTxt));
+      try{ (await duelistOnHit(A0, atkTok0, it.t, br)).forEach(tx => line.append(el("div",{class:"small",style:"color:var(--accent);font-weight:600"}, tx))); }catch(e){ console.error("duelist hit", e); }   // 🎯 Momentum
       if(shell) line.append(el("div",{class:"small",style:"color:var(--accent);font-weight:600"},
         `\u{1F6E1} ${shell}: immune to Critical Hits \u2014 the crit's extra ${critExtra} came back off (${dmg} \u2192 ${useDmg}).`));
       let syncKeys = [];
