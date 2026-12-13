@@ -227,7 +227,7 @@ function desertBuildFight(f, st){
     const tr = gauntletTrainer({ name:t.name, level:t.level, gender:t.gender,
       classes:t.classes, chosenType:t.chosenType, stats:t.stats, edges:t.edges, features:t.features, weapons:t.weapons,
       skills:t.skills, moves:t.moves,   // skills = Intro/Occult dice; moves = Moves the Trainer's Features teach (→ encMoves, e.g. Hidden Power)
-      gifts:t.gifts, elemConnType:t.elemConnType, soulBond:t.soulBond, notes:t.notes,   // Medea: Palkia Gifts, Arcane Training Type, Soul-Bound staff
+      equipment:t.equipment, inventory:t.inventory, gifts:t.gifts, elemConnType:t.elemConnType, soulBond:t.soulBond, notes:t.notes,   // Medea: Palkia Gifts, Arcane Training Type, Soul-Bound staff
       avatar: t.avatarUrl || (CITIZEN_SPRITES + t.sprite + ".png"), avatarFocus: t.avatarUrl ? undefined : { x:50, y:10, z:170 } });   // avatarUrl = the archived gym leader's own portrait
     if(t.out) tr.stageOut = t.out;
     if(t.boss){ tr.boss = { on:true, actions:t.boss|0, curBar:t.boss|0, baseInit:10, halfInjuryGiven:false, defaultCS:null };

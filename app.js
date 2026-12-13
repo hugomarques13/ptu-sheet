@@ -6393,6 +6393,7 @@ function applyEndScene(c){
   c.trainer.manualBoundAP = 0;                      // any manual GM AP Drain/Bind releases at End Scene too
   delete c.trainer.bottled;                        // "At the end of a Scene, all items lose their Charge" (Bottled Lightning)
   channelerEndScene(c.trainer);                    // a Channeler's Imprints and Spirit Boosts hand their Bound AP back with the Scene; the Channels themselves aren't Scene-bound and stay
+  if(c.trainer.dmaxGift) dynamaxGiftEnd(c.trainer, null, true);
   delete c.trainer.fightOn;                        // Fight On and On is a combat-long refusal to drop; the fight is over
   c.trainer.sageBlessings = []; delete c.trainer.divineWind;   // a Sage's Blessings last the encounter; Divine Wind's once-per-type resets
   // Combat Stages set by hand and Volatile afflictions don't outlast the Scene (Core p.234/p.245).
@@ -8214,7 +8215,8 @@ function attachArtFallback(img, srcs, key){
    still lets the bucket + DB URLs trail behind as fallbacks. Drop a file in and add its slug here. */
 const LOCAL_SPECIES_ART = new Set(["dracosaur","arctosaur","dunklevish","raptozolt","iron-mach",
   "patrol-bot","security-bot","sentry-bot","enforcer","bulwark","arcjet","reboot",
-  "mega-ninetales-alolan","mega-ceruledge","mega-meloetta-aria","mega-meloetta-pirouette"]);
+  "mega-ninetales-alolan","mega-ceruledge","mega-meloetta-aria","mega-meloetta-pirouette",
+  "mega-cacturne","mega-flygon","mega-krookodile","mega-hippowdon"]);
 function localSpeciesArt(name){
   const slug = slugify(name);
   return LOCAL_SPECIES_ART.has(slug) ? [`assets/species/${slug}.webp?v=1`] : [];
@@ -8946,7 +8948,7 @@ const WEAPON_PRESETS = {
    Two tiers, gated by the trainer's Combat skill rank: an EOT-frequency Adept Technique (Combat
    Adept+) and a stronger Scene x2 Master Technique (Combat Master) — a Fine Weapon can grant BOTH
    at once. The weapon's own +DB/+AC apply to either. */
-const WEAPON_MOVES_ADEPT  = ["Backswing","Bash!","Bullseye","Cheap Shot","Pierce!","Salvo","Wear Down","Wounding Strike","Double Swipe"];
+const WEAPON_MOVES_ADEPT  = ["Backswing","Bash!","Bullseye","Cheap Shot","Pierce!","Salvo","Wear Down","Wounding Strike","Double Swipe","Take Aim"];
 const WEAPON_MOVES_MASTER = ["Bleed!","Deadly Strike","Furious Strikes","Gouge","Maul","Riposte","Slice","Sweeping Strike","Titanic Slam","Triple Threat"];
 /* ---- Arcane Weapons (Game of Throhs pp.44-45) ----
    Staves, wands and foci for Trainers who fight with Special Attacks. Three rules make them their
@@ -20295,6 +20297,10 @@ function buffDR(owner, ctx){
   if(hasStatus(owner,"withdrawn")){ dr+=15; from.push("Withdrawn"); }
   // Enduring Rage (Power of Rage): 5 DR while Enraged — an Ability, so it's never consumed either
   const rage = rageAbilityDR(owner); if(rage){ dr+=rage; from.push("Enduring Rage (Enraged)"); }
+  // Dune Sovereign (Mega Hippowdon, Static): 10 Damage Reduction while a Sandstorm is active
+  if(!isTrainerOwner(owner) && ownerHasAbility(owner,"Dune Sovereign")){
+    let sandy = false; try{ sandy = ownerWeather(owner).key === "sandstorm"; }catch(e){}
+    if(sandy){ dr+=10; from.push("Dune Sovereign (Sandstorm)"); } }
   const stone = stoneStanceDR(owner); if(stone){ dr+=stone; from.push("Moon Mountain Stance"); }
   // Treasure Hoard (Gimmighoul): +5 DR while it is still sitting in its chest. An Ability, so it
   // is never consumed — same shape as Enduring Rage above.
@@ -24385,8 +24391,8 @@ function dynamaxMove(p, m){
   const t = DMAX_MAX_MOVES[m.type] || DMAX_MAX_MOVES.Normal;
   const soft = m.type === "Fighting" || m.type === "Poison";
   const db = Math.max(soft ? 8 : 9, Math.min(soft ? 12 : 13, m.damageBase + 2));
-  return Object.assign({}, m, { _dmax:m.name, name:t[0], damageBase:db, ac:2, range:"10, Blast 2", frequency:"At-Will",
-    effect:`Dynamax: ${m.name} is rolled as ${t[0]} (DB ${m.damageBase} → ${db}, AC 2, Range 10, Blast 2). Rider: ${t[1]}. Max Moves ignore the printed effect of the Move they replace.` });
+  return Object.assign({}, m, { _dmax:m.name, _dmaxType:m.type, name:t[0], damageBase:db, ac:2, range:"10, Blast 2", frequency:"At-Will",
+    effect:`Dynamax: ${m.name} is rolled as ${t[0]} (DB ${m.damageBase} → ${db}, AC 2, Range 10, Blast 2). Rider (${DMAX_RIDERS[m.type] && DMAX_RIDERS[m.type].cs ? "see the Max Move rider card below" : t[1]}). Max Moves ignore the printed effect of the Move they replace.` });
 }
 function dmaxRedrawMap(){ try{ mapTokensSave(); if(typeof renderMap === "function" && currentTab === "map") renderMap(); }catch(e){} }
 function dynamaxStart(p, tok){
@@ -24442,6 +24448,129 @@ function dynamaxControl(p, onChanged, persist){
   const rows = (p.moves || []).map(n => moveByName.get(n)).filter(Boolean)
     .map(mv => { const x = dynamaxMove(p, mv); return `${mv.name} → ${x.name}${x.damageBase ? " (DB " + x.damageBase + ")" : ""}`; });
   if(rows.length) wrap.append(el("div", { class:"muted small", style:"flex-basis:100%" }, "Max Moves: " + rows.join(" · ")));
+  return wrap;
+}
+/* ---- Max Move riders (v789): the weather / Terrain / Combat Stages each Max Move carries, as one press on the roll ---- */
+const DMAX_RIDERS = {
+  Fire:{ weather:"sunny" },      Water:{ weather:"rainy" },     Ice:{ weather:"hail" },       Rock:{ weather:"sandstorm" },
+  Electric:{ terrain:"electric" }, Grass:{ terrain:"grassy" },   Psychic:{ terrain:"psychic" }, Fairy:{ terrain:"misty" },
+  Normal:{ cs:{ side:"foes", stat:"spd", n:-1 } },     Bug:{ cs:{ side:"foes", stat:"spatk", n:-1 } },
+  Ghost:{ cs:{ side:"foes", stat:"def", n:-1 } },      Dragon:{ cs:{ side:"foes", stat:"atk", n:-1 } },
+  Dark:{ cs:{ side:"foes", stat:"spdef", n:-1 } },
+  Fighting:{ cs:{ side:"allies", stat:"atk", n:1 } },   Poison:{ cs:{ side:"allies", stat:"spatk", n:1 } },
+  Ground:{ cs:{ side:"allies", stat:"spdef", n:1 } },   Flying:{ cs:{ side:"allies", stat:"spd", n:1 } },
+  Steel:{ cs:{ side:"allies", stat:"def", n:1 } }
+};
+function dmaxRiderNode(p, m, redraw, persist){
+  if(!m || !m._dmax || !m._dmaxType || !(m.damageBase > 0)) return null;
+  const rd = DMAX_RIDERS[m._dmaxType]; if(!rd) return null;
+  persist = persist || save; redraw = redraw || (() => {});
+  const card = el("div", { class:"card", style:"background:var(--panel);border:1px solid var(--line);margin:10px 0 0" });
+  card.append(el("div", { class:"small", style:"font-weight:800;margin-bottom:4px" }, `\u{1F534} ${m.name} — Max Move rider`));
+  if(!isGM()){ card.append(el("div", { class:"small muted" }, "The GM applies the rider from here.")); return card; }
+  const done = btn => { btn.disabled = true; };
+  if(rd.weather || rd.terrain){
+    const def = rd.weather ? weatherByKey(rd.weather) : TERRAIN_BY_KEY[rd.terrain];
+    if(!def) return card;
+    const lbl = rd.weather ? `the Weather becomes ${def.name}` : `the Field becomes ${def.name}`;
+    card.append(el("div", { class:"small" }, `${def.icon} ${lbl}`));
+    (def.rules || []).forEach(r => card.append(el("div", { class:"small muted" }, "• " + r)));
+    const b = el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px" }, `${def.icon} Set ${def.name}`);
+    b.addEventListener("click", () => {
+      const map = currentMapForView() || activeMap();
+      if(map){ if(rd.weather) setMapWeather(map, rd.weather); else setMapTerrain(map, rd.terrain); }
+      else toast("No map open — set it by hand");
+      done(b); persist(); redraw();
+    });
+    card.append(b);
+    return card;
+  }
+  const cs = rd.cs, e = { who: cs.side === "allies" ? "user" : "target", stats:[cs.stat], n:cs.n };
+  const line = `${cs.n > 0 ? "+" : "−"}${Math.abs(cs.n)} ${CS_FX_LABEL[cs.stat]} Combat Stage`;
+  const ct = tokenForOwner(p) || ownerMapToken(p);
+  const mySide = ct ? tokenSide(ct) : "enemy";
+  const everyone = allyTargets(p, { foes:true });
+  const sameSide = x => ((x.enemy ? "enemy" : "player") === mySide);
+  if(cs.side === "allies"){
+    const mates = everyone.filter(sameSide);
+    card.append(el("div", { class:"small" }, `${line} to the user and every ally (${mates.length || 1} on the board)`));
+    const b = el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px" }, `⬆ Apply to the user and allies`);
+    b.addEventListener("click", async () => {
+      const list = mates.length ? mates : [{ obj:p }];
+      const notes = list.map(x => { const r = applyCSFx(x.obj, [e], { foe:false }); return `${ownerLabel(x.obj)}${r.held.length ? ` (held: ${r.held.join(", ")})` : ""}`; });
+      persist(); try{ await commitTargets(list.filter(x => x.token || x.id)); }catch(err){}
+      toast(`\u{1F53A} ${line}: ${notes.join(", ")}`); done(b); redraw();
+    });
+    card.append(b);
+  } else {
+    const foes = everyone.filter(x => !sameSide(x) && !x.offBoard);
+    card.append(el("div", { class:"small" }, `${line} to every foe it hits`));
+    const b = el("button", { class:"btn-secondary", style:"margin-top:6px;padding:4px 10px" }, "\u{1F3AF} Apply to the foes it hit…");
+    b.addEventListener("click", () => branchTargetDialog({
+      title:`\u{1F53A} ${m.name}`, intro:`Everyone the Max Move caught takes ${line}.`,
+      list:foes, preselect:foes.map(x => x.id), saveFn:persist, redraw,
+      apply:(x) => { const r = applyCSFx(x.obj, [e], { foe:true }); return `${ownerLabel(x.obj)}${r.held.length ? ` (held: ${r.held.join(", ")})` : ""}`; },
+      after:(c, n) => `\u{1F53A} ${n.join(", ")}`,
+    }));
+    card.append(b);
+  }
+  return card;
+}
+
+/* ---- the trainer's own Gift: Dynamax (Major, Energy Siphon) ---------------------------------------
+   "Daily Swift Action: take X Injuries, where X is 1 to 9. Your size grows into a Burst 1 around you if there is
+   room... Until the end of the Scene you gain +2X to all Damage Rolls and 5X Temporary Hit Points."
+   t.dmaxGift = { X, prevSize }. Ends with the Scene (applyEndScene) or with the GM's ✕. */
+function dmaxGiftKey(){ return useKey("gift", "dynamax"); }
+function dynamaxGiftStart(t, X, tok){
+  X = Math.max(1, Math.min(9, X | 0));
+  if(!t || t.dmaxGift) return false;
+  t.uses = t.uses || {}; t.uses[dmaxGiftKey()] = 1;
+  t.injuries = Math.min(10, (t.injuries || 0) + X);
+  const mx = trainerDerived(t).hp; if(t.currentHP > mx) t.currentHP = mx;
+  try{ applyAutoDeath(t); }catch(e){}
+  gainTempHP(t, 5 * X);
+  researchBuff(t, { key:"dynamax-gift", name:`Dynamax (X = ${X})`, cat:"Gift", dur:"this Scene", mods:{ dmg:2 * X },
+    note:`+${2 * X} to all Damage Rolls and ${5 * X} Temporary Hit Points until the end of the Scene; ${X} Injur${X === 1 ? "y" : "ies"} taken.` });
+  t.dmaxGift = { X };
+  tok = tok || ownerMapToken(t);
+  if(tok){ t.dmaxGift.prevSize = tok.size || 1; if((tok.size || 1) < 3){ tok.size = 3; try{ commitTokenSource(tok); }catch(e){} dmaxRedrawMap(); } }   // Burst 1 around the user
+  return true;
+}
+function dynamaxGiftEnd(t, tok, quiet){
+  if(!t || !t.dmaxGift) return false;
+  const g = t.dmaxGift; delete t.dmaxGift;
+  t.buffs = (t.buffs || []).filter(b => b.key !== "dynamax-gift");
+  tok = tok || ownerMapToken(t);
+  if(tok && g.prevSize != null && (tok.size || 1) !== g.prevSize){ tok.size = g.prevSize; try{ commitTokenSource(tok); }catch(e){} dmaxRedrawMap(); }
+  if(!quiet) toast(`\u{1F534} ${ownerLabel(t)} returns to normal size — Dynamax over`);
+  return true;
+}
+function dynamaxGiftControl(t, onChanged, persist){
+  if(!isGM() || !t || t.species !== undefined || !hasGiftNamed(t, "Dynamax")) return el("span", { style:"display:none" });
+  persist = persist || save;
+  const wrap = el("div", { class:"inline small", style:"margin:6px 0;flex-wrap:wrap;gap:8px;align-items:center" });
+  wrap.append(el("span", { class:"muted", style:"font-weight:700" }, "\u{1F534} Dynamax (Gift):"));
+  if(t.dmaxGift){
+    const X = t.dmaxGift.X;
+    wrap.append(el("span", { class:"kv", style:"color:var(--bad);font-weight:800" }, `DYNAMAXED — X = ${X}: +${2 * X} damage, ${5 * X} Temp HP, ${X} Injuries`));
+    wrap.append(el("button", { class:"btn-secondary", style:"padding:3px 8px", title:"end it now (shrinks back; the Injuries stay)",
+      onclick:() => { dynamaxGiftEnd(t); persist(); onChanged && onChanged(); } }, "✕ End"));
+    return wrap;
+  }
+  const used = !!(t.uses && t.uses[dmaxGiftKey()]);
+  const sel = el("select", { style:"padding:2px 6px;width:auto", title:"X: Injuries taken (1 to 9)" });
+  for(let i = 1; i <= 9; i++) sel.append(el("option", { value:String(i) }, `X = ${i}`));
+  sel.value = "3";
+  wrap.append(sel);
+  wrap.append(el("button", { class:"btn-secondary", style:"padding:4px 10px", disabled:used,
+    title:"Daily Swift Action. Takes X Injuries; +2X damage and 5X Temp HP for the Scene; the token grows into a Burst 1.",
+    onclick:() => { const X = +sel.value; if(!dynamaxGiftStart(t, X)) return; persist();
+      toast(`\u{1F534} ${ownerLabel(t)} DYNAMAXES — ${X} Injuries, +${2 * X} damage, ${5 * X} Temp HP`); onChanged && onChanged(); } },
+    used ? "used today" : "\u{1F534} Dynamax"));
+  if(used) wrap.append(el("button", { class:"btn-secondary", style:"padding:3px 8px", title:"GM: give the Daily use back",
+    onclick:() => { delete t.uses[dmaxGiftKey()]; persist(); onChanged && onChanged(); } }, "↩ give it back"));
+  wrap.append(el("span", { class:"muted small" }, "Daily · Swift · X Injuries"));
   return wrap;
 }
 /* ---------- Meloetta: Aria <-> Step (Pirouette) Forme ----------
@@ -29220,6 +29349,13 @@ function abilityDamageMods(p, m, baseDBVal, thresholds, opts={}){
   // Galloping Slash (Mega Ceruledge): moved 4+ m this turn, then a Melee Move -> +2 DB (Slice also gains Pass)
   if(opts.gallop && hasAbility(p,"Galloping Slash")){
     mods.db += 2; mods.why.push("Galloping Slash +2 DB (moved " + GALLOP_METERS + "+ m)"); }
+  // Desert Spirit (Mega Flygon, Static): Ground / Dragon damaging Moves gain +2 DB in a Sandstorm
+  if(hasAbility(p,"Desert Spirit") && ["Ground","Dragon"].includes(opts.mtype) && (opts.isPhys || opts.isSpec)){
+    let sandy = false; try{ sandy = ownerWeather(p).key === "sandstorm"; }catch(e){}
+    if(sandy){ mods.db += 2; mods.why.push("Desert Spirit +2 DB (Sandstorm)"); } }
+  // Death Roll (Mega Krookodile, Static): while Grappling, Bite Moves gain +1 DB (opts.deathroll = the roll card's tick)
+  if(opts.deathroll && hasAbility(p,"Death Roll") && STRONG_JAW_MOVES.has(mname)){
+    mods.db += 1; mods.why.push("Death Roll +1 DB (Grappling)"); }
   // Sharpness (Bonus): +2 DB on Moves with the Slice keyword
   if(hasAbility(p,"Sharpness") && moveHasKeyword(m,"slice")){
     mods.db += 2; mods.why.push("Sharpness +2 DB (Slice)"); }
@@ -30789,11 +30925,13 @@ function openMoveRoll(p, m, sp, opts={}){
   const hasGallop = (isPhys || isSpec) && isMeleeMoveOf(m) && hasAbility(p, "Galloping Slash");
   const gallopMv = hasGallop ? gallopMoved(p) : null;
   const gallopOn = hasGallop && (opts.gallop != null ? !!opts.gallop : (gallopMv != null && gallopMv >= GALLOP_METERS));
+  const hasDeathRoll = (isPhys || isSpec) && hasAbility(p, "Death Roll") && STRONG_JAW_MOVES.has(String(m.name||"").toLowerCase());
+  const deathRollOn = hasDeathRoll && !!opts.deathroll;
   const hasSharpness = (isPhys || isSpec) && ownerHasAbility(p, "Sharpness") && moveHasKeyword(m, "slice");
   const sharpKey = useKey("ability", "Sharpness");
   const sharpOn = hasSharpness && !!opts.sharpness;
   const abilMods = abilityDamageMods(p, m, baseDB(), thresholds, {stab, abilStab:stab || (!noStab && abilityStabFor(p, mtype)),
-                                                                  mtype, isPhys, isSpec, fieryCrash:fcMode, analytic:analyticOn, vanguard:vanguardOn, gallop:gallopOn});
+                                                                  mtype, isPhys, isSpec, fieryCrash:fcMode, analytic:analyticOn, vanguard:vanguardOn, gallop:gallopOn, deathroll:deathRollOn});
   // Effect Ranges as this roll actually resolves them — Fiery Crash adds/widens Burn on a Dash Move
   // that ends up Fire-Typed. Kept separate from `thresholds` so its own rider can't feed Sheer Force.
   const noEffBuff = buffNoEff(p);       // Confide under Powerful Motivator: no Effect Ranges at all this round
@@ -30994,6 +31132,16 @@ function openMoveRoll(p, m, sp, opts={}){
     lbl.append(cb, el("div",{},
       el("div",{class:"small",style:"font-weight:700"}, `⚡ Vanguard — is the target lower in initiative and yet to act?`),
       el("div",{class:"small muted"}, note)));
+    card.append(lbl); body.append(card);
+  }
+  if(hasDeathRoll){
+    const card = el("div",{class:"card",style:`background:var(--panel);border:1px solid ${deathRollOn?"var(--accent)":"var(--line)"};margin:0 0 12px`});
+    const lbl = el("label",{style:"display:flex;gap:8px;align-items:flex-start;cursor:pointer"});
+    const cb = el("input",{type:"checkbox"}); cb.checked = deathRollOn;
+    cb.addEventListener("change",()=>{ closeModal(); openMoveRoll(p, m, sp, Object.assign({}, opts, {deathroll: cb.checked})); });
+    lbl.append(cb, el("div",{},
+      el("div",{class:"small",style:"font-weight:700"}, "\u{1F40A} Death Roll \u2014 +1 Damage Base while Grappling"),
+      el("div",{class:"small muted"}, "Tick it if the user is Grappling. When this Bite hits it may also start a Grapple Maneuver on the target as a Free Action (wins ties).")));
     card.append(lbl); body.append(card);
   }
   if(hasGallop){
@@ -31910,6 +32058,7 @@ function openMoveRoll(p, m, sp, opts={}){
     { const ok = ohkoNode(p, m); if(ok) out.append(ok); }
     /* found-05: the Weather, Terrain or Room this Move sets. The board is the GM's, so a player's
        press announces it and the GM's flips the Map's own switch for everybody. */
+    { const dmr = dmaxRiderNode(p, m, opts.rerender || (()=>refreshMon(p)), opts.persist); if(dmr) out.append(dmr); }
     { const fn = moveFieldNode(p, m, { redraw: opts.rerender || (()=>refreshMon(p)), persist: opts.persist });
       if(fn) out.append(fn); }
     /* found-06: the Hazards this Move sets or destroys — the GM's press moves the markers, a
@@ -43910,6 +44059,8 @@ function gauntletTrainer(t){
   if(t.weapons) tr.weapons = t.weapons.map(w=>Object.assign({ id:uid(), name:"", type:"Normal", acMod:0, dbMod:0, notes:"",
     range:"Melee", category:"Small Melee", equipped:false, twoHanded:false, weaponMove:"", weaponMoveAdept:"", weaponMoveMaster:"" }, w));
   if(t.notes) tr.notes = t.notes;
+  if(t.equipment) Object.entries(t.equipment).forEach(([sl,n]) => { tr.equipment = tr.equipment || {}; tr.equipment[sl] = { name:n }; });   // worn gear, by slot
+  if(t.inventory) tr.inventory = t.inventory.map(i => (typeof i === "string" ? { name:i, qty:1, notes:"" } : Object.assign({ qty:1, notes:"" }, i)));
   if(t.gifts) tr.gifts = t.gifts.map(n => { const c = giftByName(n);   // Legendary Gifts straight from the catalogue
     return { id:uid(), kind:"gift", name:n, tier:(c && c.tier) || "Gift", effect:(c && c.effect) || "", prereq:(c && c.prereq) || "", note:"", freq:"", patron:giftPatronFor(c) }; });
   if(t.elemConnType) tr.elemConnType = t.elemConnType;           // Arcane Training: the Type her arcane attacks go out as
@@ -45354,6 +45505,7 @@ function encounterTrainerCard(enc, tr){
   if(typeExpertiseEligible(t)){
     card.append(typeExpertiseControl(t, saveEnc, renderEncounters));
   }
+  card.append(dynamaxGiftControl(t, ()=>renderEncounters(), saveEnc));
   card.append(encStatusControl(t));        // Enraged & co. — the Condition on half the Berserker class
   card.append(encTrainerCombatStages(t, tr.id));
   card.append(encTrainerStatSpread(t, tr.id));

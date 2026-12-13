@@ -10996,5 +10996,506 @@
       "y": 37,
       "z": 210
     }
+  },
+  {
+    "name": "Mega Cacturne",
+    "baseStats": {
+      "hp": 7,
+      "atk": 13,
+      "def": 8,
+      "spatk": 14,
+      "spdef": 9,
+      "spd": 9
+    },
+    "types": [
+      "Grass",
+      "Dark"
+    ],
+    "capabilities": {
+      "overland": 6,
+      "sky": 0,
+      "swim": 3,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 1,
+      "longJump": 1,
+      "power": 5,
+      "naturewalk": [
+        "Desert"
+      ],
+      "other": [
+        "Darkvision",
+        "Stealth"
+      ]
+    },
+    "size": "Medium",
+    "weightClass": 4,
+    "eggGroups": [
+      "Plant",
+      "Humanshape"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 3,
+        "mod": "+1"
+      },
+      "athletics": {
+        "dice": 3,
+        "mod": "+1"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 3,
+        "mod": "+2"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 3,
+        "mod": "+0"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "stealth": {
+        "dice": 3,
+        "mod": "+1"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "gender": "50% M / 50% F",
+    "diet": "Phototroph",
+    "habitat": "Desert",
+    "height": "4' 3\" / 1.3m (Medium)",
+    "order": 16111,
+    "customArt": true,
+    "hidden": true
+  },
+  {
+    "name": "Mega Flygon",
+    "baseStats": {
+      "hp": 8,
+      "atk": 12,
+      "def": 9,
+      "spatk": 10,
+      "spdef": 11,
+      "spd": 13
+    },
+    "types": [
+      "Ground",
+      "Dragon"
+    ],
+    "capabilities": {
+      "overland": 6,
+      "sky": 7,
+      "swim": 4,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 3,
+      "longJump": 3,
+      "power": 7,
+      "naturewalk": [
+        "Desert"
+      ],
+      "other": [
+        "Mountable 1"
+      ]
+    },
+    "size": "Large",
+    "weightClass": 4,
+    "eggGroups": [
+      "Bug"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "athletics": {
+        "dice": 4,
+        "mod": "+1"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 5,
+        "mod": "+1"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 4,
+        "mod": "+1"
+      },
+      "stealth": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "gender": "50% M / 50% F",
+    "diet": "Carnivore",
+    "habitat": "Desert, Mountain",
+    "height": "6' 7\" / 2m (Large)",
+    "order": 16112,
+    "customArt": true,
+    "hidden": true
+  },
+  {
+    "name": "Mega Krookodile",
+    "baseStats": {
+      "hp": 10,
+      "atk": 16,
+      "def": 10,
+      "spatk": 7,
+      "spdef": 8,
+      "spd": 11
+    },
+    "types": [
+      "Ground",
+      "Dark"
+    ],
+    "capabilities": {
+      "overland": 6,
+      "sky": 0,
+      "swim": 5,
+      "levitate": 0,
+      "burrow": 2,
+      "highJump": 1,
+      "longJump": 2,
+      "power": 7,
+      "naturewalk": [
+        "Desert"
+      ],
+      "other": [
+        "Darkvision",
+        "Stealth",
+        "Groundshaper"
+      ]
+    },
+    "size": "Medium",
+    "weightClass": 4,
+    "eggGroups": [
+      "Field"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "athletics": {
+        "dice": 4,
+        "mod": "+3"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 4,
+        "mod": "+1"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 4,
+        "mod": "+3"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 3,
+        "mod": "+2"
+      },
+      "stealth": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "gender": "50% M / 50% F",
+    "diet": "Carnivore",
+    "habitat": "Beach, Desert",
+    "height": "4' 11\" / 1.5m (Medium)",
+    "order": 16113,
+    "customArt": true,
+    "hidden": true
+  },
+  {
+    "name": "Mega Hippowdon",
+    "baseStats": {
+      "hp": 10,
+      "atk": 13,
+      "def": 16,
+      "spatk": 8,
+      "spdef": 10,
+      "spd": 5
+    },
+    "types": [
+      "Ground",
+      "None"
+    ],
+    "capabilities": {
+      "overland": 5,
+      "sky": 0,
+      "swim": 3,
+      "levitate": 0,
+      "burrow": 3,
+      "highJump": 0,
+      "longJump": 1,
+      "power": 9,
+      "naturewalk": [
+        "Desert"
+      ],
+      "other": [
+        "Groundshaper",
+        "Tremorsense"
+      ]
+    },
+    "size": "Large",
+    "weightClass": 6,
+    "eggGroups": [
+      "Field"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "athletics": {
+        "dice": 3,
+        "mod": "+2"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 4,
+        "mod": "+1"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 4,
+        "mod": "+1"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 3,
+        "mod": "+1"
+      },
+      "stealth": {
+        "dice": 2,
+        "mod": "+2"
+      },
+      "survival": {
+        "dice": 2,
+        "mod": "+0"
+      }
+    },
+    "abilities": {
+      "basic": [],
+      "advanced": [],
+      "high": []
+    },
+    "moves": {
+      "levelup": [],
+      "tmhm": [],
+      "egg": [],
+      "tutor": []
+    },
+    "gender": "50% M / 50% F",
+    "diet": "Herbivore",
+    "habitat": "Cave, Desert",
+    "height": "6' 7\" / 2m (Large)",
+    "order": 16114,
+    "customArt": true,
+    "hidden": true
   }
 ]
