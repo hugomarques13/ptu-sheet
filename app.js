@@ -424,6 +424,10 @@ const STATUS_DEFS = [
    effect:"(Feb 2016 errata) Cannot use Moves with any Frequency other than At-Will. Always lasts 1 full round."},
   {key:"stuck", name:"Stuck", kind:"other", cap:10, immune:["Ghost"],
    effect:"Cannot Shift to move and can't apply Speed Evasion. Removed by switching or as an Extended Action at end of Scene. Ghost-types immune. (+10 to Capture Rate.)"},
+  /* Core p.250: 5 or more Injuries = Heavily Injured - a Tick of Hit Points every time it takes a Standard Action or
+     a Damaging Move. Auto-ticked from the Injury count (syncHeavilyInjured) so the table remembers the Tick. */
+  {key:"heavilyInjured", name:"Heavily Injured", kind:"other", cap:0,
+   effect:"5 or more Injuries. Lose a Tick of Hit Points (1/10th of Max HP) whenever you take a Standard Action or use a Damaging Move, and rest restores no Hit Points. Goes on by itself at 5 Injuries and lifts when treatment drops you below 5."},
   {key:"slowed", name:"Slowed", kind:"other", cap:5,
    effect:"Movement halved (min 1). Removed by switching or at end of Scene. (+5 to Capture Rate.)"},
   {key:"trapped", name:"Trapped", kind:"other", cap:0, immune:["Ghost"],
@@ -441,6 +445,12 @@ const STATUS_DEFS = [
      turn actually needs. */
   {key:"vortex", name:"Vortex", kind:"other", cap:0,
    effect:"Slowed and Trapped, and loses a Tick of Hit Points at the beginning of each of its turns. At the end of each turn it may roll 1d20 to end all of it — DC 20 on the first turn, then 14, 8, 2, and it wears off by itself on the fifth turn. Ticking this chip also applies Slowed and Trapped; unticking it removes them."},
+  /* Telekinesis (Psychic, Scene x2): "The target becomes Lifted. While Lifted, they gain the Levitate Ability, are
+     Slowed, and lose all Movement Capabilities except for the Levitate 4 granted by Levitate (reduced to 2 by the
+     Slow condition)... The Lifted target may use a Shift Action to roll 1d20; on a result of 16+, they stop being
+     Lifted." The chip carries Slowed with it (onLiftedToggled) and the Shift-Action save lives in liftedRow. */
+  {key:"lifted", name:"Lifted", kind:"other", cap:0,
+   effect:"Telekinesis. Gains the Levitate Ability, is Slowed, and loses every Movement Capability except Levitate 4 (2 once Slowed). The Telekinesis user may not apply any Evasion bonuses to hit it. As a Shift Action it rolls 1d20 — 16+ ends it (the \u{1F9F2} row under the chips rolls it)."},
   /* The Disarm Maneuver (Core p.241): "You and the target each make opposed Combat or Stealth
      Checks. If you win, the target's Held Item (Main Hand or Off-Hand for humans) falls to the
      ground." The item isn't destroyed — it is on the floor until somebody picks it up — so rather
@@ -607,6 +617,7 @@ const STATUS_KEYWORDS = [
   ["blinded",       /\bblind(?:s|ed|ing)?\b/i],
   ["curledUp",      /\bcurled\s+up\b/i],
   ["withdrawn",     /\bwithdrawn\b/i],
+  ["lifted",        /\blifted\b/i],
 ];
 /* does a triggered move-effect sentence name a known status condition? (for a big "Poisoned!"-style
    banner on the roll result) */
@@ -631,6 +642,9 @@ function speedCSMove(cs){ const v = cs?.spd || 0; return (v<0 ? -1 : 1) * Math.f
 /* apply that shift to one Movement Capability. The "never below 2" floor only ever helps: a
    capability that already sits below 2 (a Slugma's Overland 2, a 1-square Burrow) is left where it
    is rather than being raised up to 2 by the floor. */
+/* Slowed (Core p.246): "Movement Capabilities are halved (minimum 1)" - applied AFTER the Speed CS shift, to every
+   Movement Speed the creature has (a 0 stays 0: Slowed never grants a movement type). */
+function slowHalf(o, n){ return (n > 0 && o && hasStatus(o, "slowed")) ? Math.max(1, Math.floor(n / 2)) : n; }
 function moveWithCS(base, shift){
   const b = base||0;
   if(!b || !shift) return b;
@@ -867,6 +881,16 @@ function syncAutoVulnerable(o, opts){
   o.statuses = o.statuses.filter(k => k !== "vulnerable");
   return true;
 }
+/* Heavily Injured (5+ Injuries) rides on as a chip so the Tick-per-action cost is remembered; hiAuto marks it as
+   automatic so a hand-set chip is never lifted. Idempotent - cheap to call from any draw or save. */
+function syncHeavilyInjured(o){
+  if(!o || typeof o !== "object" || o.injuries === undefined) return false;
+  if(!Array.isArray(o.statuses)) o.statuses = [];
+  const heavy = (o.injuries || 0) >= 5, has = o.statuses.includes("heavilyInjured");
+  if(heavy && !has){ o.statuses.push("heavilyInjured"); o.hiAuto = 1; return true; }
+  if(!heavy && has && o.hiAuto){ o.statuses = o.statuses.filter(k => k !== "heavilyInjured"); delete o.hiAuto; return true; }
+  return false;
+}
 /* kept as an alias: older call sites still name the Flinch-specific helper */
 function syncFlinchVulnerable(o, opts){ return syncAutoVulnerable(o, opts); }
 /* another −5 for a SECOND Flinch in the same Scene (the errata stacks; the chip is one flag) */
@@ -887,6 +911,7 @@ function toggleStatus(p, key){ p.statuses = p.statuses||[];
   }
   if(key==="vortex") onVortexToggled(p, p.statuses.includes(key));
   if(key==="curledUp") onCurledToggled(p, p.statuses.includes(key));
+  if(key==="lifted") onLiftedToggled(p, p.statuses.includes(key));
   latchFlinchInit(p);
   const vch = syncAutoVulnerable(p);
   if(key==="flinch" && vch)
@@ -1072,6 +1097,8 @@ function inflictStatus(o, key, opts){
       if(!had.has(k) && o.statuses.includes(k) && statusBlockFor(o, k, opts)) o.statuses = o.statuses.filter(x => x !== k);
     });
   }
+  if(key === "lifted"){ const had = o.statuses.includes("slowed"); onLiftedToggled(o, true);
+    if(!had && !o.unlocked && o.statuses.includes("slowed") && statusBlockFor(o, "slowed", opts)){ o.statuses = o.statuses.filter(x => x !== "slowed"); delete o.liftSlow; } }
   if(key === "curledUp"){ const had = o.statuses.includes("slowed"); onCurledToggled(o, true);
     if(!had && !o.unlocked && o.statuses.includes("slowed") && statusBlockFor(o, "slowed", opts)) o.statuses = o.statuses.filter(x => x !== "slowed"); }
   latchFlinchInit(o);
@@ -1147,7 +1174,7 @@ function statusCureBlock(o, key){
    Poison, Sleep, Paralysis, Freeze) deliberately stay — those need an Extended Rest or a healing
    item, and End Day already clears them. */
 const SCENE_STATUS_KEYS = new Set([
-  ...STATUS_DEFS.filter(s=>s.kind==="volatile").map(s=>s.key), "stuck", "slowed", "vortex", "invisible", "hushed",
+  ...STATUS_DEFS.filter(s=>s.kind==="volatile").map(s=>s.key), "stuck", "slowed", "vortex", "lifted", "invisible", "hushed",
   "vorpal", "unmade", "stripped", "puppeted", "inverted", "levelled", "noStandard",   // THE HOLY CORPSE ("typeless" waits for a rest)
 ]);
 function clearSceneStatuses(o){
@@ -1155,6 +1182,7 @@ function clearSceneStatuses(o){
   const before = o.statuses.length;
   o.statuses = o.statuses.filter(k => !SCENE_STATUS_KEYS.has(k));
   if(!o.statuses.includes("vortex")) delete o.vortexTurn;
+  if(!o.statuses.includes("lifted")) delete o.liftSlow;
   if(!o.statuses.includes("hushed")) delete o.hush;          // The Hush's DC goes with its chip
   const fv = syncAutoVulnerable(o);            // the auto-Vulnerable follows its source (Flinch gone; Tripped etc. may remain)
   const fl = clearFlinchInit(o);                 // "for the rest of the Scene" ends with the Scene
@@ -1180,8 +1208,8 @@ const PERMANENT_STATUS_KEYS = new Set(STATUS_DEFS.filter(s => s.permanent).map(s
 function clearAllStatuses(o){
   if(!o) return [];
   o.statuses = Array.isArray(o.statuses) ? o.statuses.filter(k => PERMANENT_STATUS_KEYS.has(k)) : [];
-  delete o.vortexTurn;
-  delete o.flinchVuln; delete o.vulnAuto;         // nothing left for an auto-Vulnerable to ride on
+  delete o.vortexTurn; delete o.liftSlow;
+  delete o.flinchVuln; delete o.vulnAuto;        // nothing left for an auto-Vulnerable to ride on
   clearFlinchInit(o);                             // a full cure ends the Scene-long Initiative drop too
   if(o.statuses.includes("dead") && !o.statuses.includes("knockedOut")) o.statuses.push("knockedOut");
   return o.statuses;
@@ -1216,6 +1244,38 @@ function syncVortexRiders(list, on){
     if(!on && i>=0) list.splice(i,1);
   });
   return list;
+}
+/* Lifted (Telekinesis) carries Slowed for as long as it lasts. Works on a bare status list so the map token's chip
+   handler can use it too; `o.liftSlow` (when an owner is given) remembers that WE added the Slowed, so lifting
+   never strips a Slowed that came from somewhere else. */
+function syncLiftedRiders(list, on, o){
+  const i = list.indexOf("slowed");
+  if(on && i < 0){ list.push("slowed"); if(o) o.liftSlow = 1; }
+  if(!on && i >= 0 && (!o || o.liftSlow)) list.splice(i, 1);
+  if(!on && o) delete o.liftSlow;
+  return list;
+}
+function onLiftedToggled(o, on){
+  if(!o) return;
+  o.statuses = syncLiftedRiders(o.statuses || [], on, o);
+}
+/* the \ud83e\uddf2 control under a Lifted creature's chips: the Shift-Action 1d20 (16+ and it drops) */
+function liftedRow(o, onChange){
+  const wrap = el("div",{style:"margin-top:10px"});
+  const out = el("div",{class:"small muted",style:"margin-top:5px"},
+    "Levitate 4, halved by Slowed to 2 \u2014 and nothing else moves it. As a Shift Action it may roll 1d20: 16+ and it is no longer Lifted.");
+  wrap.append(el("div",{class:"small muted",style:"font-weight:700;margin-bottom:4px"}, "\u{1F9F2} Lifted \u2014 Telekinesis"));
+  wrap.append(el("div",{class:"tk-menu-row",style:"flex-wrap:wrap;gap:8px;align-items:center"},
+    el("button",{class:"btn-secondary",style:"padding:5px 10px",title:"the Shift-Action 1d20 against 16",
+      onclick:()=>{ const d = 1 + Math.floor(Math.random()*20), sv = (typeof buffSave === "function") ? buffSave(o) : 0, r = d + sv;
+        const how = sv ? `${d} ${sv > 0 ? "+" : "\u2212"} ${Math.abs(sv)} = ${r}` : `${r}`;
+        if(r >= 16){ o.statuses = (o.statuses || []).filter(k => k !== "lifted"); onLiftedToggled(o, false);
+          out.textContent = `\u{1F3B2} 1d20 = ${how} \u2265 16 \u2014 it shakes free!`; toast("\u{1F9F2} Free of the Telekinesis \u2014 Slowed lifts with it"); onChange(); }
+        else { out.textContent = `\u{1F3B2} 1d20 = ${how} \u2014 still Lifted (needs 16).`; toast(`\u{1F9F2} 1d20 = ${how} \u2014 still Lifted`); } }},
+      "\u{1F3B2} Shift: 1d20 vs 16"),
+    el("span",{class:"kv"}, "Break free on 16+")));
+  wrap.append(out);
+  return wrap;
 }
 /* Curled Up (Defense Curl): a Pok\u00e9mon with Rollout or Ice Ball in its Move List is not Slowed by it and pays no
    Accuracy penalty; everyone else is Slowed for as long as the chip is on. */
@@ -5263,6 +5323,11 @@ function autoAllocMom(p){
    ["Prehistoric Aegis","The holder gains 5 Damage Reduction against Ranged Attacks."],
    ["Relic Sash","The holder gains +2 Evasion against Status Moves."]]
     .forEach(([name, eff]) => { if(!has(held, name)) held.push({ name, effect:`${eff} Prehistoric Bond (Paleontology): only a Pokémon revived from a Fossil may use it.` }); });
+  /* TM01–TM100, each its own catalogue item ("TM28 Dig"): the numbers and Moves are the same table the
+     🎒 Pickup roller uses, so a d100 TM roll lands on a real item. cat "TM" keeps them out of every
+     other list (Pickup, Held…) and gets them their own Inventory pocket. */
+  pkTMs().forEach(t => { if(!has(gear, t.name)) gear.push({ name:t.name, cat:"TM", cost:"Varies", tm:t.num, move:t.move,
+    effect:`Teaches ${t.move}${t.effect ? ` (${t.effect})` : ""} to a Pokémon that has it on its TM/HM list. A TM is used up when it is taught — use the 💿 Use TM button under it in the Inventory to see which of your Pokémon can learn it.` }); });
 })();
 const itemByName = new Map([...(D.items?.held||[]), ...(D.items?.food||[]), ...(D.items?.capabilities||[]),
   ...(D.items?.weather||[]), ...(D.items?.equipment||[]), ...(D.items?.gear||[])].map(i => [i.name.toLowerCase(), i]));
@@ -7121,6 +7186,7 @@ function load() {
 }
 let saveTimer;
 function save() {
+  try{ const ch = activeChar(); if(ch){ syncHeavilyInjured(ch.trainer); (ch.pokemon || []).forEach(syncHeavilyInjured); } }catch(e){}
   if (mode === "cloud") return cloudSave();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -7241,12 +7307,13 @@ function trainerDerived(t) {
     : Math.floor((3 + Math.floor(ovlRanks/2) + ovlGear)/2) + equipSwim(t) + featureSwim(t) + edgeFxSum(t, "swim") + arc.caps.move + bMove;
   const fullHP = t.level*2 + raw("hp")*3 + 10 + arc.hp;    // undamaged maximum (Nine of Wands ±5)
   const injuries = Math.max(0, t.injuries||0);
+  const liftT = n => hasStatus(t, "lifted") ? Math.min(0, n) : n;     // Lifted: no Evasion bonuses
   // Injuries cap max HP −10% each (Core p.249). injuryHPCount is where Lessons In Rage & Pain stops
   // counting past the 5th — `injuries` itself stays the true total, which Flail and Lessons both read.
   const hp = injuryHealCap(fullHP, injuryHPCount(t));
   return {
     hp, fullHP, injuries, cs,
-    physEva: Math.max(0, cap6(tot("def"))+cs.eva+eqEva+bEva+hEva.all), specEva: Math.max(0, cap6(tot("spdef"))+cs.eva+eqEva+bEva+hEva.all), spdEva: Math.max(0, cap6(tot("spd"))+cs.eva+eqEva+bEva+hEva.all+hEva.spd),   // CS-adjusted evasion (+ shields, + buffs, + gear); never below 0 (Core p.234)
+    physEva: Math.max(0, cap6(tot("def"))+liftT(cs.eva+eqEva+bEva+hEva.all)), specEva: Math.max(0, cap6(tot("spdef"))+liftT(cs.eva+eqEva+bEva+hEva.all)), spdEva: Math.max(0, cap6(tot("spd"))+liftT(cs.eva+eqEva+bEva+hEva.all+hEva.spd)),   // CS-adjusted evasion (+ shields, + buffs, + gear); never below 0 (Core p.234)
     ap: Math.max(0, 5 + Math.floor(t.level/5) + arc.ap + buffTempAP(t)),     // Ace of Wands, Justice, The Devil… move the AP ceiling; Moment of Action lends a Temporary point
     power, highJump: hj, longJump: Math.floor(acroCap/2) + edgeFxSum(t, "longJump") + augB.longJump,
     traveler,                                  // so the Derived Stats card can say where the numbers came from
@@ -7384,9 +7451,11 @@ function pokeDerived(p) {
      less Evasion for the holder (floored at 0 by eva0), so it is easier to hit everywhere. Exact-name
      match so the plain (non-errata) No Guard is not affected. */
   const noGuardEva = (ownerAbilityNames(p)||[]).includes("no guard [errata]") ? 3 : 0;
+  /* Lifted (Telekinesis): "the user may not apply any Evasion bonuses" - only the Stat-derived Evasion counts; penalties still bite */
+  const liftB = n => hasStatus(p, "lifted") ? Math.min(0, n) : n;
   return {
     base, total, cs, eff, maxHP, fullMaxHP, injuries, budget, spent, remaining: budget - spent, edgePts,
-    physEva: eva0(cap6(eff.def)+cs.eva+wEva+inspiredEva+bEva+hEva.all-noGuardEva), specEva: eva0(cap6(eff.spdef)+cs.eva+wEva+inspiredEva+bEva+hEva.all-noGuardEva), spdEva: eva0(cap6(eff.spd)+cs.eva+wEva+inspiredEva+bugSkyEva+bEva+hEva.all+hEva.spd-noGuardEva),   // evasion uses CS-adjusted stats (+ buffs, + gear); No Guard [Errata] shaves 3
+    physEva: eva0(cap6(eff.def)+liftB(cs.eva+wEva+inspiredEva+bEva+hEva.all-noGuardEva)), specEva: eva0(cap6(eff.spdef)+liftB(cs.eva+wEva+inspiredEva+bEva+hEva.all-noGuardEva)), spdEva: eva0(cap6(eff.spd)+liftB(cs.eva+wEva+inspiredEva+bugSkyEva+bEva+hEva.all+hEva.spd-noGuardEva)),   // evasion uses CS-adjusted stats (+ buffs, + gear); No Guard [Errata] shaves 3
     weatherEva: wEva, heldEva: hEva,
   };
 }
@@ -7754,7 +7823,7 @@ function empHit(o, flinch){
 
 /* ---- the card: Trainer sheet, Pokémon sheet, encounter cards and the token menu ---- */
 function augmentsCard(owner, commit, opts={}){
-  if(!owner) return null;
+  if(!owner || !isGM()) return null;       // Augmentations are GM-only: players never see the card (the effects still apply)
   if(!Array.isArray(owner.augs)) owner.augs = [];
   const augs = ownerAugs(owner), bot = isPokebot(owner);
   if(opts.onlyIfAny && !augs.length && !bot) return null;
@@ -8727,7 +8796,7 @@ function renderTrainer(){
 
   /* buffs & orders (Cheers / Commander Orders / Musician Songs) */
   root.append(buffsCard(t, ()=>preserveScroll(()=>{ save(); renderTrainer(); })));
-  root.append(augmentsCard(t, ()=>preserveScroll(()=>{ save(); renderTrainer(); })));
+  { const ac = augmentsCard(t, ()=>preserveScroll(()=>{ save(); renderTrainer(); })); if(ac) root.append(ac); }
 
   /* food: Snacks out of the bag → Digestion Buffs, plus Refreshments (Core p.278-279) */
   root.append(digestionCard(t, ()=>preserveScroll(()=>{ save(); renderTrainer(); })));
@@ -9492,9 +9561,9 @@ function arcanistOnRoll(t, st, a, persist){
   if(a.manip.key === "barrier"){
     const tick = arcTick(t);
     t.buffs = ownerBuffs(t).filter(b => b.key !== "directed-barrier");
-    const nb = { id:uid(), key:"directed-barrier", name:"Directed Barrier", cat:"Feature", dur:"1 full round", once:false,
-      mods:{ dr:tick },
-      note:`+${tick} Damage Reduction against the targets of ${st.name} only — the sheet applies it to every hit, so take it off by hand against anyone else.` };
+    const nb = { id:uid(), key:"directed-barrier", name:"Directed Barrier", cat:"Feature", dur:"until the end of your next turn (1 full round)", once:false,
+      mods:{ dr:tick }, vs:[], vsNames:[],
+      note:`+${tick} Damage Reduction against the targets of ${st.name} only — it starts counting once the 💥 Apply names who the Move hit, and only against attacks from them.` };
     stampTurnBuff(nb);
     t.buffs.push(nb);
   }
@@ -15235,7 +15304,7 @@ function catalogItems(){
    restoratives here even though they can also be held — that's where you look for them when
    something is hurt. A name the catalog doesn't know (a custom row) lands in Misc. */
 const INV_CATS = [["balls","🔴 Poké Balls"],["held","💠 Held Items"],
-                  ["restore","🧪 Restorative Items"],["misc","🎒 Misc."]];
+                  ["restore","🧪 Restorative Items"],["tm","💿 TMs"],["misc","🎒 Misc."]];
 let _heldNameSet = null;
 /* can this item be given to a Pokémon at all? — exactly the Held Item picker's own pool */
 function isHoldableItem(name){
@@ -15245,6 +15314,7 @@ function isHoldableItem(name){
 function invCategory(name){
   const it = itemByName.get(String(name||"").toLowerCase());
   const cat = it?.cat || "";
+  if(cat === "TM" || /^TM\s*-?\s*\d/i.test(String(name||""))) return "tm";
   if(/ball/i.test(cat)) return "balls";
   // heals first: a Berry can be held, but it's a healing item and that's where you'll look for it
   if(/med kit/i.test(cat) || /berry|potion|restorative|revive|heal\b/i.test(name||"")) return "restore";
@@ -15332,6 +15402,11 @@ function inventoryRow(t, char, it, i){
       info.append(det);
     }
   }
+  /* a TM item: one press lists which of this Trainer's Pokémon can learn its Move, with a Teach button */
+  const tmMove = char ? tmItemMove(it.name) : null;
+  if(tmMove) info.append(el("button",{class:"btn-secondary",style:"margin-top:4px;padding:5px 11px",
+    title:`See which Pokémon can learn ${tmMove}`,
+    onclick:()=>showTMEligibility(tmMove, null, { char, it })}, "💿 Use TM"));
   /* the Taste a Chef assigned with Accentuated Taste rides on the row — it pays out when the Buff is
      traded in, so it has to be readable here, where the item actually sits */
   if(it.accTaste) info.append(el("div",{class:"small",style:"margin-top:2px;color:var(--accent);font-weight:700"},
@@ -19588,6 +19663,7 @@ function heroCard(p, sp){
 /* toggle-chips for status conditions + a Catch DC (GM) button */
 function statusCard(p){
   if(!Array.isArray(p.statuses)) p.statuses=[];
+  syncHeavilyInjured(p);
   const gm = isGM();
   const card = el("div",{class:"card"}, el("h3",{},"Status Conditions",
     el("div",{class:"inline"},
@@ -19623,6 +19699,7 @@ function statusCard(p){
   };
   if(hasStatus(p,"confused")) card.append(confusionRow(p, monHpLoss));
   if(hasStatus(p,"vortex")) card.append(vortexRow(p, ()=>{ save(); refreshMon(p); }, monHpLoss));
+  if(hasStatus(p,"lifted")) card.append(liftedRow(p, ()=>{ save(); refreshMon(p); }));
   if(hasStatus(p,"seeded")) card.append(leechSeedRow(p, ()=>{ save(); refreshMon(p); }, monHpLoss));
   const active = STATUS_DEFS.filter(s=>hasStatus(p,s.key));
   if(active.length){
@@ -20278,6 +20355,9 @@ function buffDR(owner, ctx){
   // has no idea what class the incoming hit was — but it says so, so it's obvious when it shouldn't count
   ownerBuffs(owner).forEach(b=>{ const d=(b.mods&&b.mods.dr)||0;
     if(!d) return;
+    /* a DR aimed at particular foes (Directed Barrier: "against the targets of the triggering Move") only counts
+       against an attack the caller knows came from one of them - no attacker named, no DR */
+    if(Array.isArray(b.vs) && !(ctx && ctx.attackerId && b.vs.includes(ctx.attackerId))) return;
     if(isDRCharge(b)){
       const k = buffChargeKey(b);
       if(charged.has(k)) return;          // a second copy of the same charge waits for the next attack
@@ -22099,7 +22179,7 @@ function renderMonPlay(root, p, sp){
 
   /* buffs & orders (Cheers / Commander Orders / Musician Songs) — kept at the bottom of the page */
   root.append(buffsCard(p, ()=>preserveScroll(()=>{ save(); refreshMon(p); })));
-  root.append(augmentsCard(p, ()=>preserveScroll(()=>{ save(); refreshMon(p); })));
+  { const ac = augmentsCard(p, ()=>preserveScroll(()=>{ save(); refreshMon(p); })); if(ac) root.append(ac); }
   /* food: eat a Snack from the Trainer's bag, spend the Digestion Buff it stores */
   root.append(digestionCard(p, ()=>preserveScroll(()=>{ save(); refreshMon(p); })));
 }
@@ -24017,6 +24097,13 @@ function monCapabilities(p, sp, opts){
         .forEach(([k,label])=>{ cap[k] = hc[k] || 0; cap.grantedBy[capBaseName(label)] = via.src; });
     }
   }
+  /* Lifted (Telekinesis): "lose all Movement Capabilities except for the Levitate 4 granted by Levitate" - the Slowed
+     the chip also carries halves it to 2 downstream, exactly as for any Slowed creature. */
+  if(hasStatus(p, "lifted")){
+    ["overland","sky","swim","burrow"].forEach(k => { if(cap[k]) cap[k] = 0; });
+    cap.levitate = 4;
+    cap.grantedBy[capBaseName("Levitate")] = "Lifted (Telekinesis)";
+  }
   /* Augmentations: Synthetic Muscle (+2 Power, +1 both Jumps), Enhanced Sight (Darkvision / X-Ray Vision) */
   const augB = augCapBonus(p);
   if(augB.power || augB.highJump || augB.longJump){
@@ -24042,7 +24129,8 @@ function moveCapEntries(cap, p){
   const note = mv ? `\n\nSpeed CS ${mv>0?"+"+mv:mv} to all Movement Speeds (base ` : "";
   return [["Overland",cap.overland],["Sky",cap.sky],["Swim",cap.swim],["Levitate",cap.levitate],["Burrow",cap.burrow]]
     .filter(([,base])=>base)     // only capabilities it has — a Speed CS never grants a new movement type
-    .map(([lbl,base])=>[`${lbl} ${moveWithCS(base,mv)}`, CAP_MOVE_HELP[lbl] + (mv?`${note}${base}).`:"")]);
+    .map(([lbl,base])=>{ const cs = moveWithCS(base,mv), fin = slowHalf(p, cs);
+      return [`${lbl} ${fin}`, CAP_MOVE_HELP[lbl] + (mv?`${note}${base}).`:"") + (fin !== cs ? `\n\n\u{1F40C} Slowed: ${cs} halved to ${fin}.` : "")]; });
 }
 function capsSkillsCard(sp, p){
   const card = el("div",{class:"card"}, el("h3",{},"Capabilities & Skills"));
@@ -24146,29 +24234,48 @@ function speciesLearnsTM(sp, moveName, p){
   return line.some(s => (s.moves?.tmhm||[]).some(x => tmMoveName(x).toLowerCase() === t));
 }
 /* the active character's Pokémon that can learn `moveName` from a TM/HM */
-function partyEligibleForTM(moveName){
-  const c = activeChar(); if(!c) return [];
+/* the Move a TM item in a bag teaches: "TM28 Dig" (and the typed forms players used — "TM 28 - Dig", "Tm 4",
+   "TM-09 Venoshock") go by their NUMBER, "TM Flamethrower" by its Move. null = not a TM (or a bare "TM"). */
+function tmItemMove(name){
+  const s = String(name||"").trim();
+  const n = /^TM\s*-?\s*(\d{1,3})\b/i.exec(s);
+  if(n){ const row = pkTMs().find(x => x.num === +n[1]); return row ? row.move : null; }
+  const mv = /^TM\b/i.test(s) ? tmMoveOf(s) : null;
+  return mv ? mv.name : null;
+}
+function partyEligibleForTM(moveName, ch){
+  const c = ch || activeChar(); if(!c) return [];
   return (c.pokemon||[]).map(p=>({p, sp:getSpecies(p.species)}))
     .filter(x => speciesLearnsTM(x.sp, moveName, x.p));
 }
 /* teach a TM move to one Pokémon (respects the move limit unless 🔓) */
-function teachTM(p, mn){
+function teachTM(p, mn, ctx){   // ctx = { char, it } when taught from a TM item in the bag: that TM is used up
   if((p.moves||[]).some(x=>String(x).toLowerCase()===mn.toLowerCase())){ toast("Already knows "+mn); return; }
-  const limit = effectiveMoveLimit(activeChar().trainer, p);
+  const ch = ctx?.char || activeChar();
+  const limit = effectiveMoveLimit(ch.trainer, p);
   if(!p.unlocked && p.moves.length>=limit){ toast(`${p.nickname||getSpecies(p.species)?.name||"It"} is at the move limit (${limit}) — free a slot or tick 🔓`); return; }
-  p.moves.push(mn); save();
-  toast(`${p.nickname||getSpecies(p.species)?.name||"Pokémon"} learned ${mn} ✓`);
+  p.moves.push(mn);
+  let left = null;
+  if(ctx?.it){
+    const inv = ch.trainer.inventory, q = Math.max(0, parseInt(ctx.it.qty)||0) - 1;
+    if(q > 0) ctx.it.qty = q; else { const i = inv.indexOf(ctx.it); if(i >= 0) inv.splice(i, 1); }
+    left = q;
+  }
+  save();
+  toast(`${p.nickname||getSpecies(p.species)?.name||"Pokémon"} learned ${mn} ✓${left!=null ? ` · ${ctx.it.name||"TM"} used up` : ""}`);
   if(openMon===p.id) renderPokemon();
-  showTMEligibility(mn);   // refresh the open modal
+  if(left!=null){ renderTrainer(); if(left <= 0){ closeModal(); return; } }
+  showTMEligibility(mn, null, ctx);   // refresh the open modal
 }
 /* modal: which of my Pokémon can learn this TM move, with a Teach button */
-function showTMEligibility(moveName, ret){   // `ret`: opened from a Dex entry — offer the way back to it
+function showTMEligibility(moveName, ret, ctx){   // `ret`: opened from a Dex entry — offer the way back to it; `ctx`: from a TM item in a bag
   const mn = tmMoveName(moveName);
   const m = moveByName.get(mn.toLowerCase());
-  const elig = partyEligibleForTM(mn);
+  const elig = partyEligibleForTM(mn, ctx?.char);
   const wrap = el("div",{});
   wrap.append(el("div",{class:"r-meta",style:"margin-bottom:8px"},
-    `Your Pokémon that can learn ${mn} via TM/HM`));
+    ctx ? `${ctx.it.name||"This TM"} ×${Math.max(0,parseInt(ctx.it.qty)||0)} — pick who learns ${mn}; the TM is used up when it's taught`
+        : `Your Pokémon that can learn ${mn} via TM/HM`));
   if(m) wrap.append(el("div",{class:"small",style:"margin-bottom:12px",html:moveDetailHTML(m,mn)}));
   if(!elig.length){
     wrap.append(el("div",{class:"muted"},"None of your Pokémon can learn this TM/HM."));
@@ -24181,10 +24288,10 @@ function showTMEligibility(moveName, ret){   // `ret`: opened from a Dex entry �
       el("div",{class:"small muted"}, `${sp?.name||""} · Lv ${p.level} · ${p.onTeam?"team":"box"}`)));
     if(knows) row.append(el("span",{class:"kv",style:"color:var(--good)"},"✓ knows it"));
     else if(mode!=="cloud" || canEditActive()) row.append(el("button",{class:"btn-secondary",style:"padding:6px 10px",
-      onclick:()=>teachTM(p,mn)},"Teach"));
+      onclick:()=>teachTM(p,mn,ctx)},ctx ? "Teach (use TM)" : "Teach"));
     wrap.append(row);
   });
-  modal({title:`TM/HM: ${mn}`, bodyNode:wrap,
+  modal({title:ctx ? `💿 Use ${ctx.it.name||"TM"}` : `TM/HM: ${mn}`, bodyNode:wrap,
     footNodes:[backToEntryBtn(ret), el("button",{class:"btn-primary",onclick:closeModal},"Close")].filter(Boolean)});
 }
 /* Struggle (auto-upgrades to Struggle+ for Combat Expert+ species) */
@@ -25600,7 +25707,7 @@ const MS_SUBJ_RE  = new RegExp("\\b(the\\s+user|(?:the\\s+|its\\s+|a\\s+|each\\s
   + "(?:\\s+(?:hit\\s+by|of)\\s+[^,.;]{1,40}?|\\s+that\\s+are\\s+hit|\\s+adjacent\\s+to\\s+\\w+|\\s+on\\s+the\\s+ground)?)"
   + "\\s+(?:(?:also|additionally|then|now)\\s+)?(?:is|are|becomes?|falls?|gains?)\\s+(?:(?:also|additionally|then|now)\\s+)?"
   + "((?:put|trapped)\\s+in\\s+a\\s+vortex|badly\\s+poisoned|bad\\s+sleep|poisoned|burned|frozen|paralyzed|asleep|confused|cursed"
-  + "|enraged|flinched|infatuated|suppressed|stuck|slowed|trapped|tripped|vulnerable|blinded|curled\\s+up|withdrawn|knocked\\s+over)\\b([^;]*)", "i");
+  + "|enraged|flinched|infatuated|suppressed|stuck|slowed|trapped|tripped|vulnerable|blinded|curled\\s+up|withdrawn|lifted|knocked\\s+over)\\b([^;]*)", "i");
 /* every Affliction a stretch of text names, each once — "badly poisoned" is not also "poisoned",
    "Bad Sleep" is not also "Sleep", "trapped in a Vortex" is the Vortex (which brings Trapped itself) */
 function statusKeysIn(text){
@@ -25887,6 +25994,12 @@ const RIDER_FX = {
 /* A Move's OWN on-a-miss clause ("On miss, the target suffers a -2 penalty to Accuracy Rolls for one full round") */
 const MOVE_MISS_FX = {
   sweetkiss: { buff:{ name:"\u22122 Accuracy (Sweet Kiss missed)", mods:{ acc:-2 } } },
+  supersonic: { buff:{ name:"\u22122 Accuracy (Supersonic missed)", mods:{ acc:-2 } } },
+  /* Sing: "On a miss, Sing instead causes targets to become Slowed and suffer a -2 penalty to their Evasion until the end of the user's next turn" */
+  sing: { keys:["slowed"], buff:{ name:"\u22122 Evasion (Sing missed)", mods:{ eva:-2 } } },
+  /* a DAMAGING Move whose effect lands "even if it misses" - the \ud83d\udca5 Apply's \ud83d\udca8 It missed button lands these on the ticked targets */
+  roaroftime: { keys:["slowed"] },
+  magmastorm: { keys:["vortex"] },
 };
 function riderFxRows(t, m, acc){
   if(!t || !m) return [];
@@ -26408,7 +26521,8 @@ function moveHPNode(actor, m, o){
        here so the button isn't pressed on top of it */
     if(e.of === "dealt" && e.who === "user" && !e.cond && mode === "cloud" && !isGM())
       row.append(el("div", { class:"small", style:"color:var(--good);font-weight:600" },
-        `⏳ Paid for you when the GM presses \u{1F4A5} Apply on this hit — press the button only if they put the damage on by hand.`));
+        e.kind === "drain" ? `⏳ Paid for you automatically when the GM presses \u{1F4A5} Apply on this hit.`
+          : `⏳ Paid for you when the GM presses \u{1F4A5} Apply on this hit — press the button only if they put the damage on by hand.`));
     else if(e.of === "dealt"){
       const hint = el("div", { class:"small muted" }, "Fill the box above in (or press \u{1F4A5} Apply) and this becomes a real number.");
       refreshers.push(() => { hint.style.display = dealtOf() ? "none" : ""; });
@@ -26434,7 +26548,9 @@ function moveHPNode(actor, m, o){
           });
         } }, `\u{1F3AF} Heal ${e.who === "party" ? "allies" : "the target"}…`));
     }
-    if(e.who !== "target") row.append(btn);
+    /* a player never gets the drain button: the GM's \u{1F4A5} Apply pays the drain by itself (autoDrainAttacker) */
+    const playerDrain = e.kind === "drain" && mode === "cloud" && !isGM();
+    if(e.who !== "target" && !playerDrain) row.append(btn);
     if(autoN) undoAuto(e, row);
     card.append(row);
   });
@@ -42815,6 +42931,7 @@ function encList(){ return mode==="cloud" ? ensureEnc().data.encounters : (state
 function activeEncounter(){ const a=encList(); return a.find(e=>e.id===state.activeEncounterId) || a[0]; }
 let encSaveTimer;
 function saveEnc(){
+  try{ (typeof encAllCreatures === "function" ? encAllCreatures() : []).forEach(syncHeavilyInjured); }catch(e){}
   encOwnerSeq++;                                   // the id→owner index above is rebuilt on next read
   if(mode==="cloud"){
     const row = ensureEnc();   // conflict-safe write is debounced below (CAS by rev, not clock)
@@ -45039,6 +45156,7 @@ function encStatusControl(p){
           else if(!p.statuses.includes(s.key)){ p.statuses.push(s.key); if(s.key==="tagged" && clearOtherTags(p)) toast("The previous Tag is lost — only one foe at a time"); }
           if(s.key==="vortex") onVortexToggled(p, p.statuses.includes(s.key));
           if(s.key==="curledUp") onCurledToggled(p, p.statuses.includes(s.key));
+          if(s.key==="lifted") onLiftedToggled(p, p.statuses.includes(s.key));
           saveEnc(); renderEncounters(); }},
         s.name+(immune?" ⃠":"")+(block&&on?" 🔒":"")+(!on && statusVeiledBy(p, s.key, veils).length ? " \u{1F6E1}" : "")));
     });
@@ -45054,6 +45172,7 @@ function encStatusControl(p){
   };
   if(hasStatus(p,"confused")) body.append(confusionRow(p, encHpLoss));
   if(hasStatus(p,"vortex")) body.append(vortexRow(p, ()=>{ saveEnc(); renderEncounters(); }, encHpLoss));
+  if(hasStatus(p,"lifted")) body.append(liftedRow(p, ()=>{ saveEnc(); renderEncounters(); }));
   if(hasStatus(p,"seeded")) body.append(leechSeedRow(p, ()=>{ saveEnc(); renderEncounters(); }, encHpLoss));
   det.append(body);
   return det;
@@ -45377,7 +45496,7 @@ function encounterMonCard(enc, p, list, trainer){
   // Pokémon a standing effect (e.g. a custom "+15 Damage Reduction" prop/hazard) without needing
   // to open the Map first — damageHealRow already auto-applies any active DR buff on this card.
   card.append(buffsCard(p, ()=>{ saveEnc(); renderEncounters(); }));
-  card.append(augmentsCard(p, ()=>{ saveEnc(); renderEncounters(); }));
+  { const ac = augmentsCard(p, ()=>{ saveEnc(); renderEncounters(); }); if(ac) card.append(ac); }
   // Food: a wild/enemy Pokémon has no Trainer's bag, so `free` opens the whole Snack catalog
   card.append(digestionCard(p, ()=>{ saveEnc(); renderEncounters(); }, {free:true}));
   return card;
@@ -45700,7 +45819,7 @@ function encounterTrainerCard(enc, tr){
   if(modesC){ modesC.style.margin = "8px 0 0"; card.append(modesC); }
   // Food: an encounter Trainer has no tracked bag, so `free` opens the whole Snack catalog
   card.append(digestionCard(t, ()=>{ saveEnc(); renderEncounters(); }, {free:true}));
-  { const ac = augmentsCard(t, ()=>{ saveEnc(); renderEncounters(); }); ac.style.margin = "8px 0 0"; card.append(ac); }
+  { const ac = augmentsCard(t, ()=>{ saveEnc(); renderEncounters(); }); if(ac){ ac.style.margin = "8px 0 0"; card.append(ac); } }
   // trainer's Pokémon
   const tmonFainted=tr.pokemon.some(p=>(p.currentHP??1)<=0 && !p.encMin);
   card.append(el("div",{class:"inline",style:"justify-content:space-between;margin-top:10px;gap:8px;flex-wrap:wrap"},
@@ -50053,7 +50172,7 @@ function pkTMs(){
     const t = tally.get(n); if(!t) continue;
     const nm = [...t.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const mv = moveByName.get(nm.toLowerCase());
-    out.push({ num:n, name:`TM${String(n).padStart(2, "0")} ${nm}`,
+    out.push({ num:n, move:nm, name:`TM${String(n).padStart(2, "0")} ${nm}`,
                effect: mv ? [mv.type, mv.class, mv.frequency].filter(Boolean).join(" · ") : "" });
   }
   return (pkTmCache = out);
@@ -57721,6 +57840,7 @@ async function setTokenHP(token, val, opts){
 function tokenStatusKeys(token){
   if(!token.link) return uniqStatusKeys(Array.isArray(token.statuses) ? token.statuses : []);
   const L = tokenLinked(token);
+  if(L && L.obj) syncHeavilyInjured(L.obj);
   return uniqStatusKeys((L && L.obj && Array.isArray(L.obj.statuses)) ? L.obj.statuses : []);
 }
 /* Surgically rebuild one token's status-ring SVG on the board, WITHOUT a full renderMap — same
@@ -59176,7 +59296,7 @@ function tokenMoveModes(token){
   const L = tokenLinked(token); if(!L || !L.obj) return [];
   if(L.kind==="trainer" || L.kind==="enctrainer"){
     const d = trainerDerived(L.obj);
-    return [["overland","Land",d.overland],["swim","Swim",d.swim]].filter(m=>m[2]);
+    return [["overland","Land",slowHalf(L.obj, d.overland)],["swim","Swim",slowHalf(L.obj, d.swim)]].filter(m=>m[2]);
   }
   // Move/Ability grants count here too — a Pokémon that knows Fly really can take the Sky route
   const c = monCapabilities(L.obj);
@@ -59184,7 +59304,7 @@ function tokenMoveModes(token){
   return [["overland","Land",c.overland],["sky","Sky",c.sky],["swim","Swim",c.swim],["burrow","Burrow",c.burrow],
     ["levitate","Levitate",c.levitate]]
     .filter(m=>m[2])                             // filter BEFORE the shift — CS never grants a new movement type
-    .map(([k,lbl,m])=>[k,lbl,moveWithCS(m,mv)]);
+    .map(([k,lbl,m])=>[k,lbl,slowHalf(L.obj, moveWithCS(m,mv))]);
 }
 function tokenMoveMode(token){
   const modes = tokenMoveModes(token); if(!modes.length) return null;
@@ -62274,7 +62394,7 @@ function attachImageDrag(node, img, map, overlay, originX=0, originY=0){
    Levitate, Wonder Guard, Filter, …) and any Swarm/manual effectiveness nudge, then Damage
    Reduction (active DR buffs + flat DR vs Super-Effective). Used by BOTH the token menu's manual
    "Apply an attack" box and the roll-result "Apply to target" picker, so the two never diverge. */
-function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, sonic=false, defAsPhys=null, extraStep=0, aoe=false, pierceImmune=false, pierceDR=0, atkTinted=false, atkExploit=false, atkMega=false, atkWar=false, atkMold=false, atkDeicide=false, defCSMode=null, chartOverride=null, seBonus=0, seFlat=0, formeStep=0, drBonus=0, vulnStep=0, corrosion=false, atkNeutral=false, defExtraStep=0, execute=false, noResist=false, crit=false }){
+function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, sonic=false, defAsPhys=null, extraStep=0, aoe=false, pierceImmune=false, pierceDR=0, atkTinted=false, atkExploit=false, atkMega=false, atkWar=false, atkMold=false, atkDeicide=false, defCSMode=null, chartOverride=null, seBonus=0, seFlat=0, formeStep=0, drBonus=0, vulnStep=0, corrosion=false, atkNeutral=false, defExtraStep=0, execute=false, noResist=false, crit=false, attackerId=null }){
   const abNotes = [];
   const def = tokenDefenseStat(token, defAsPhys == null ? !!physical : !!defAsPhys, defCSMode)   // Psyshock: the other Defense
             + (defPlusSpd ? tokenSpeed(token) : 0);                                              // Electro Ball: Speed comes off too
@@ -62409,7 +62529,7 @@ function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, so
   /* The defender's Damage Reduction has to be known BEFORE the damage roll is finalised, because
      Pierce! pays +10 for the mere fact that they have some. Everything conditional on effectiveness
      (Filter+Solid Rock's flat 5, Glacial Ice) is folded in below; this is the unconditional pool. */
-  const { dr, from } = owner ? buffDR(owner, { isPhys:!!physical, crit:!!crit }) : doorDR(token);   // a door brings its own flat DR (crit: Helmet)
+  const { dr, from } = owner ? buffDR(owner, { isPhys:!!physical, crit:!!crit, attackerId }) : doorDR(token);   // a door brings its own flat DR (crit: Helmet)
   /* ...and the same reasoning covers a Move that pays for its own Super-Effective hit
      (Electro Drift / Collision Course: "+10 to the Damage Roll"). Judged on the same `mult`. */
   const seExtra  = mult > 1 ? Math.round(seBonus || 0) : 0;
@@ -63356,6 +63476,11 @@ function attackTargetWidget({ dmg, type, physical, pierceImmune=false, pierceDR=
     const chosen = items.filter(i=>i.cb.checked);
     if(!chosen.length){ out.textContent = "Tick at least one target (in either tab)."; return; }
     out.innerHTML = "";
+    /* Directed Barrier: the attacker's DR now knows WHO the Move hit - it counts only against them */
+    try{ const bb = A0 && ownerBuffs(A0).find(b => b.key === "directed-barrier");
+      if(bb){ bb.vs = Array.isArray(bb.vs) ? bb.vs : []; bb.vsNames = Array.isArray(bb.vsNames) ? bb.vsNames : [];
+        chosen.forEach(it => { const o = tokenHp(it.t).obj; if(o && o.id && !bb.vs.includes(o.id)){ bb.vs.push(o.id); bb.vsNames.push(tokenHp(it.t).name); } });
+        bb.name = `Directed Barrier (vs ${bb.vsNames.join(", ")})`; } }catch(e){ console.error("directed barrier", e); }
     // everything this press is about to change, captured first so ↩ can put it all back
     const snaps = chosen.map(it => snapHitTarget(it.t));
     pushHitUndo(`${dmg} ${typeName}`, snaps);
@@ -63492,7 +63617,7 @@ function attackTargetWidget({ dmg, type, physical, pierceImmune=false, pierceDR=
           if(as){ defExtra += as; rivalryTxt += (rivalryTxt ? " " : "") + `${asb.map(b => b.name).join(", ")}: the attacker's Moves are resisted ${Math.abs(as)} step${Math.abs(as) === 1 ? "" : "s"} further.`; }
         }
       }catch(e){ console.error("ability statics", e); }
-      const br = tokenDamageBreakdown(it.t, { noResist, vulnStep:vulnHere, defExtraStep:defExtra, crit:critHere, execute:/execute/i.test(String((ctx && ctx.range) || "")), corrosion:hasAB("corrosion"), atkNeutral:hasAB("normalize [errata]"), dmg:useDmg, type:typeHere, physical, defPlusSpd:!!(moveRule && moveRule.defPlusSpd), sonic:!!(moveRule && moveRule.sonic), defAsPhys:(moveRule && moveRule.defAs) ? moveRule.defAs === "phys" : null, extraStep:manualStep, aoe:aoeCb.checked, pierceImmune, pierceDR, atkTinted, atkExploit, atkMega, atkWar, atkMold, atkDeicide, defCSMode, chartOverride, seBonus, seFlat, formeStep, drBonus });
+      const br = tokenDamageBreakdown(it.t, { noResist, vulnStep:vulnHere, defExtraStep:defExtra, crit:critHere, attackerId:(A0 && A0.id) || null, execute:/execute/i.test(String((ctx && ctx.range) || "")), corrosion:hasAB("corrosion"), atkNeutral:hasAB("normalize [errata]"), dmg:useDmg, type:typeHere, physical, defPlusSpd:!!(moveRule && moveRule.defPlusSpd), sonic:!!(moveRule && moveRule.sonic), defAsPhys:(moveRule && moveRule.defAs) ? moveRule.defAs === "phys" : null, extraStep:manualStep, aoe:aoeCb.checked, pierceImmune, pierceDR, atkTinted, atkExploit, atkMega, atkWar, atkMold, atkDeicide, defCSMode, chartOverride, seBonus, seFlat, formeStep, drBonus });
       if(moveRule && moveRule.spare){                    // False Swipe: leaves the target on 1 HP
         const cur = tokenHp(it.t).cur;
         if(cur > 0 && br.final >= cur){ br.final = cur - 1; rivalryTxt += (rivalryTxt ? " " : "") + "False Swipe \u2014 it leaves the target on 1 HP."; }
@@ -63627,8 +63752,36 @@ function attackTargetWidget({ dmg, type, physical, pierceImmune=false, pierceDR=
         + "Knocked Out / Dead chips, Combat Stages, buffs and any broken Swarm or Boss bars.",
     onclick:async()=>{ if(await undoLastHit()){ undoBtn.style.display = "none"; draw(); } }},
     "\u21A9 Undo that hit");
+  /* 💨 It missed: a Move with its OWN miss clause (Roar of Time slows "even if the attack misses", Magma Storm's Vortex
+     "occurs even if it misses") still lands that on the ticked targets - no damage, no hit effects. */
+  const missRow = (ctx && ctx.move) ? MOVE_MISS_FX[moveKey(ctx.move)] : null;
+  const missApply = async () => {
+    const chosen = items.filter(i => i.cb.checked);
+    if(!chosen.length){ out.textContent = "Tick at least one target (in either tab)."; return; }
+    out.innerHTML = "";
+    for(const it of chosen){
+      const o = tokenHp(it.t).obj;
+      let txt;
+      if(!o) txt = "not a creature — skipped";
+      else {
+        const on = [], held = [];
+        if(missRow.keys && missRow.keys.length){ const r = inflictStatuses(o, missRow.keys, { mold: atkMold }); on.push(...r.on); held.push(...r.held); }
+        if(missRow.cs && missRow.cs.length){ const c = applyCSFx(o, missRow.cs, { foe:true }); on.push(...c.moved); held.push(...c.held); }
+        if(missRow.buff){ addRiderBuff(o, missRow.buff); on.push(missRow.buff.name); }
+        if(on.length) await commitTokenSource(it.t);
+        txt = [on.join(", "), held.length ? `held: ${held.join(", ")}` : ""].filter(Boolean).join(" — ") || "nothing new";
+      }
+      out.append(el("div",{style:"margin:4px 0"}, el("span",{style:"font-weight:700"}, tokenHp(it.t).name + ": "),
+        el("span",{class:"small",style:"color:var(--accent);font-weight:600"}, `\u{1F4A8} missed — ${txt}`)));
+    }
+    try{ mapTokensSave(); renderMap(); }catch(e){}
+    draw();
+  };
+  const missBtn = missRow ? el("button",{class:"btn-secondary",
+    title:`${ctx.move} has an effect that lands even on a miss — no damage, just that effect, on the ticked targets`,
+    onclick:missApply}, "\u{1F4A8} It missed — apply the miss effect") : null;
   wrap.append(el("div",{class:"tk-menu-row",style:"flex-wrap:wrap;gap:6px;align-items:center"},
-    el("button",{class:"btn-primary",onclick:apply},"💥 Apply to selected"), undoBtn), out);
+    el("button",{class:"btn-primary",onclick:apply},"💥 Apply to selected"), missBtn || "", undoBtn), out);
   draw();
   return wrap;
 }
@@ -64602,6 +64755,10 @@ function openTokenMenu(token, map){
                 const vo = (VL && VL.obj) ? VL.obj : token;
                 if(on) vo.vortexTurn = 1; else delete vo.vortexTurn;
               }
+              if(s.key==="lifted"){
+                const LL = token.link ? tokenLinked(token) : null;
+                syncLiftedRiders(cur, cur.includes("lifted"), (LL && LL.obj) ? LL.obj : token);
+              }
               await setTokenStatuses(token, cur); drawStatuses();
             }}, s.name + (imWhy ? " ⃠" : "") + (!on && veilObj && statusVeiledBy(veilObj, s.key, veils).length ? " \u{1F6E1}" : "")));
         });
@@ -64615,6 +64772,8 @@ function openTokenMenu(token, map){
         statusWrap.append(confusionRow(LS.obj, tkHpLoss));
       if(info.editable && LS && LS.obj && tokenStatusKeys(token).includes("vortex"))
         statusWrap.append(vortexRow(LS.obj, async()=>{ await commitTokenSource(token); drawStatuses(); paintTokenStatus(token, LS.kind==="enc"||LS.kind==="enctrainer"); }, tkHpLoss));
+      if(info.editable && LS && LS.obj && tokenStatusKeys(token).includes("lifted"))
+        statusWrap.append(liftedRow(LS.obj, async()=>{ await commitTokenSource(token); drawStatuses(); paintTokenStatus(token, LS.kind==="enc"||LS.kind==="enctrainer"); }));
       if(info.editable && LS && LS.obj && tokenStatusKeys(token).includes("seeded"))
         statusWrap.append(leechSeedRow(LS.obj, async()=>{ await commitTokenSource(token); drawStatuses(); paintTokenStatus(token, LS.kind==="enc"||LS.kind==="enctrainer"); }, tkHpLoss));
     };
