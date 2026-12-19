@@ -2359,6 +2359,7 @@ function unevolveTo(p){
 const MEGA_SHARED_BASES = {
   "mega arcanine": ["arcanine", "arcanine hisuian"],
   "mega marowak":  ["marowak",  "marowak alolan"],
+  "mega typhlosion": ["typhlosion", "typhlosion hisuian"],
   /* Mega Zygarde is the other use of this table: not a Mega shared by several forms, but one
      RESTRICTED to a form the default rule would never have picked. "Mega Zygarde".slice(5) is
      "zygarde", so the plain rule offers it off the 50% Forme — and Legends Z-A only lets Zygarde
@@ -8380,10 +8381,14 @@ function attachArtFallback(img, srcs, key){
 const LOCAL_SPECIES_ART = new Set(["dracosaur","arctosaur","dunklevish","raptozolt","iron-mach",
   "patrol-bot","security-bot","sentry-bot","enforcer","bulwark","arcjet","reboot",
   "mega-ninetales-alolan","mega-ceruledge","mega-meloetta-aria","mega-meloetta-pirouette",
-  "mega-cacturne","mega-flygon","mega-krookodile","mega-hippowdon"]);
-function localSpeciesArt(name){
+  "mega-cacturne","mega-flygon","mega-krookodile","mega-hippowdon","mega-tinkaton","mega-typhlosion","mega-mismagius","mega-noivern","mega-morpeko","mega-maushold"]);
+// ...and the ones that also ship a shiny file (assets/species/<slug>-shiny.webp), tried first when shiny
+const LOCAL_SPECIES_ART_SHINY = new Set(["mega-tinkaton"]);
+function localSpeciesArt(name, shiny){
   const slug = slugify(name);
-  return LOCAL_SPECIES_ART.has(slug) ? [`assets/species/${slug}.webp?v=1`] : [];
+  if(!LOCAL_SPECIES_ART.has(slug)) return [];
+  const own = [`assets/species/${slug}.webp?v=2`];   // bump when any bundled art file is replaced
+  return shiny && LOCAL_SPECIES_ART_SHINY.has(slug) ? [`assets/species/${slug}-shiny.webp?v=2`, ...own] : own;
 }
 function speciesArtChain(name, shiny){
   if(!name) return [POKEBALL_SVG];
@@ -8416,7 +8421,7 @@ function speciesArtChain(name, shiny){
   // staging copy is only reached when the main one 404s, and there's no staging path for shinies
   const db = shiny ? [spriteUrl(name, true)]
                    : [spriteUrl(name, false), spriteUrl(name, false, true)];
-  const local = localSpeciesArt(name);   // repo-bundled art wins outright when present
+  const local = localSpeciesArt(name, shiny);   // repo-bundled art wins outright when present
   return [...local, ...(getSpecies(name)?.customArt ? [...bucket, ...db] : [...db, ...bucket])];
 }
 function monSprite(speciesName, shiny, sizeCls="s-sm", override, eager){
@@ -9210,9 +9215,11 @@ function weaponIsMetal(w){ return !NON_METAL_WEAPON.test(`${(w&&w.name)||""} ${(
 /* THE HOLY CORPSE: Excalibur in the Right Arm swings "as if their weapon Skill were Master" */
 function weaponSkillRank(t, w){
   const base = weaponSkillRankBase(t, w);
-  if(w && hasCorpse(t, "rightArm")) return Math.max(base, isExcaliburWeapon(w) ? 6 : 4);   // the Sword Hand: any weapon Adept, Excalibur Master
+  if(w && isExcaliburWeapon(w) && hasCorpse(t, "rightArm")) return Math.max(base, 6);   // the Sword Hand: Excalibur reads Master
   return base;
 }
+/* THE HOLY CORPSE: the Right Arm's everyday power - any weapon the holder wields hits harder (+1 Damage Base) */
+function corpseArmDB(t, w){ return (w && t && hasCorpse(t, "rightArm")) ? 1 : 0; }
 function weaponSkillRankBase(t, w){
   const combat = rankNum(t && t.skills ? t.skills.combat : "");
   if(!t || !w || !t.skills) return combat;
@@ -9244,6 +9251,112 @@ function weaponSkillWhy(t, w){
 }
 function weaponMoveRankOk(t, tier, w){ return !!t.unlocked || weaponSkillRank(t, w) >= weaponMoveNeed(w, tier).num; }
 function newWeapon(){ return { id:uid(), name:"", category:"Small Melee", type:"Normal", notes:"", weaponMoveAdept:"", weaponMoveMaster:"", grantedMoves:"", arcane:false, deicide:false, equipped:false, ...WEAPON_PRESETS["Small Melee"] }; }
+/* ---- GROWING WEAPONS = ALCHEMY (Game of Throhs, Gear and Alchemy pp.37-43) ------------------------
+   A weapon that slowly becomes a LEGENDARY weapon like Excalibur, one stage at a time (the book's way of
+   saying how: RE-ALCHEMIZING it - reagents are left out here, the GM just moves the tier). The book: a Base + a Catalyst + Extras, brewed in an
+   Alchemical Lodge as an Extended Action; and "when it comes to upgrading the enchantment on an item ...
+   require a Philosopher's Stone". So every tier here is one more brew: a QUALITATIVE
+   effect (an Ability, a Type, a rider, a once-a-day trick) - never a flat +Damage Base, and never a Move
+   (an Arcanist already swaps Moves). Alchemized Arcane Weapons are also exempt from the Arcane Typed-Damage
+   restriction and get no Soul Bond DB on their granted effects (p.44).
+   `w.growth = { id, tier }`; WEAPON_GROWTH[id] holds the base and the tiers; the GM moves the tier.
+   Engine: the Base weapon fields come from applyWeaponGrowth; Abilities reach ownerHasAbility through
+   trainerGrantedAbilities (weaponGrowthAbilities, equipped weapon only); `deicide` rides w.deicide like
+   any Deicide weapon. Everything else is rules text the table adjudicates, with a pip when it has a clock.
+   Tier fields: name, text, ability[], deicide, uses:[{label, freq, kind}] (kind "item" = Scene,
+   "dayitem" = Daily, so End Scene / End Day hand the pips back). */
+var WEAPON_GROWTH = {
+  "gungnir-staff": {
+    label:"Gungnir, Reforged (staff)",
+    base:{ name:"Gungnir, Reforged", category:"Large Melee", type:"Normal", arcane:true, dbMod:0, acMod:0, range:"Melee", twoHanded:true,
+           notes:"The God Killer's spear, broken down into a staff. A Zygarde Cell sleeps in the haft.",
+           text:"A Large Arcane Weapon cut from Gungnir, with a Zygarde Cell asleep in its haft. Dormant: it is only a staff for now. What made the spear a god-killer wakes last." },
+    tiers:[
+      { name:"Thousand Waves",
+        text:"The Cell wakes and the Order holds its prey. Scene x2, Free Action after a hit: the target is Slowed and cannot Disengage or be Pushed away from you until the end of its next turn.",
+        uses:[{ label:"Hold the prey", freq:"Scene x2", kind:"item" }] },
+      { name:"Thousand Arrows",
+        text:"The Cell remembers the arrows that pin the sky to the earth. A target it damages is grounded until the end of its next turn: it loses Levitate, Sky and Flying, and is hit by Ground attacks as if it stood on the floor." },
+      { name:"Heartbeat of the Cells",
+        text:"The Cells knit what the gods broke. Grants the Stalwart Ability. Daily, Standard Action: you and every ally within 4 m recover 2 Ticks of Hit Points.",
+        ability:["Stalwart"], uses:[{ label:"Heartbeat", freq:"Daily", kind:"dayitem" }] },
+      { name:"Core Enforcer",
+        text:"The Cell's own signature: nothing it strikes keeps its tricks. Scene, Free Action after a hit: the target's Abilities are Suppressed until the end of its next turn.",
+        uses:[{ label:"Core Enforcer", freq:"Scene", kind:"item" }] },
+      { name:"Godkiller",
+        text:"The legend is whole. Deicide: every attack deals Typeless damage and is Super-Effective against Legendary Pok\u00E9mon and Gift-bearing Trainers.",
+        deicide:true },
+    ],
+  },
+};
+/* buttons a tier can carry; `ok` is checked BEFORE the use is spent so a click with nothing to hit costs nothing */
+var WEAPON_ACTIONS = {
+  godslayer:{ ok:() => godslayerTargets().length > 0, none:"No active Legendary Aura on the current Map to shatter.", run:godslayerGo },
+};
+function weaponGrowthDef(w){ return (w && w.growth && WEAPON_GROWTH[w.growth.id]) || null; }
+function applyWeaponGrowth(w, n){
+  const def = weaponGrowthDef(w); if(!def) return;
+  n = Math.max(0, Math.min(def.tiers.length, parseInt(n) || 0));
+  const b = def.base;
+  Object.assign(w, { category:b.category, type:w.type || b.type, arcane:!!b.arcane, range:b.range, twoHanded:!!b.twoHanded,
+    dbMod:b.dbMod || 0, acMod:b.acMod || 0, deicide:def.tiers.slice(0, n).some(tr => tr.deicide) });
+  w.growth.tier = n;
+}
+function newGrowthWeapon(id){
+  const def = WEAPON_GROWTH[id]; if(!def) return null;
+  const w = newWeapon();
+  w.name = def.base.name; w.notes = def.base.notes || ""; w.growth = { id, tier:0 };
+  applyWeaponGrowth(w, 0);
+  return w;
+}
+/* the Abilities an alchemized weapon lends its wielder: unlocked tiers of the EQUIPPED weapon only */
+function weaponGrowthAbilities(t){
+  const out = [];
+  ((t && t.weapons) || []).forEach(w => {
+    const d = weaponGrowthDef(w); if(!d || !w.equipped) return;
+    d.tiers.slice(0, w.growth.tier || 0).forEach(tr => (tr.ability || []).forEach(a => out.push(errataAbility(a))));
+  });
+  return out;
+}
+/* the alchemy ladder under a weapon row. The GM sees every brew and moves the weapon up or down; a player
+   sees what is already brewed and only that - the next brew stays a secret. */
+function weaponGrowthBox(t, w, gm, saveFn, rerender){
+  const def = weaponGrowthDef(w); if(!def) return null;
+  const n = w.growth.tier || 0, max = def.tiers.length;
+  const box = el("div",{class:"small",style:"margin-top:8px;padding:6px 8px;border-left:3px solid var(--accent)"});
+  box.append(el("div",{style:"font-weight:700"}, `\u2697 Alchemized \u2014 brew ${n} of ${max}`,
+    n ? el("span",{class:"muted",style:"font-weight:400"}, `  \u00b7 ${def.tiers[n-1].name}`) : ""));
+  const entry = (title, e, on) => {
+    const row = el("div",{style:`margin-top:4px;${on ? "" : "opacity:.55"}`},
+      el("div",{}, `${on ? "\u2705" : "\u{1F512}"} ${title}`),
+      el("div",{}, e.text));
+    if(on && (e.uses || []).length){
+      e.uses.forEach(u => { const key = `${w.id}-${title}`;
+        const lifted = u.liftedBy && n >= u.liftedBy;         // the legend is whole: no limit any more
+        const uc = lifted ? el("span",{class:"muted"}, "at will") : usesControl(t, u.kind, key, u.freq, rerender, saveFn);
+        const act = u.run && WEAPON_ACTIONS[u.run];
+        const go = !act ? "" : el("button",{class:"btn-secondary",style:"padding:3px 9px",title:"spends one use",onclick:()=>{
+          const info = freqInfo(u.freq), k = useKey(u.kind, key);
+          if(usesLeft(t, k, info.max) <= 0){ toast(`${u.label} has no uses left`); return; }
+          if(act.ok && !act.ok()){ toast(act.none); return; }
+          t.uses = t.uses || {}; t.uses[k] = Math.min(info.max, (t.uses[k] || 0) + 1);
+          saveFn(); rerender(); act.run(t, rerender, saveFn); }}, u.btn || u.label);
+        row.append(el("div",{class:"inline",style:"gap:8px;margin-top:2px"}, el("span",{}, u.label), uc || "", go)); });
+    }
+    return row;
+  };
+  box.append(entry("Base", def.base, true));
+  def.tiers.forEach((tr, i) => { if(i >= n && !gm) return; box.append(entry(`${i+1}. ${tr.name}`, tr, i < n)); });
+  if(((def.tiers[n-1] || {}).ability || []).length || def.tiers.slice(0, n).some(x => (x.ability || []).length))
+    box.append(el("div",{class:"muted",style:"margin-top:4px"}, "Its Abilities work while the weapon is equipped in the Battle tab."));
+  if(gm){
+    const set = k => { applyWeaponGrowth(w, k); saveFn(); rerender(); };
+    box.append(el("div",{class:"inline",style:"gap:6px;margin-top:6px"},
+      el("button",{class:"btn-secondary",style:"padding:3px 9px",disabled:n<=0,onclick:()=>set(n-1)}, "\u25BC Undo last brew"),
+      el("button",{class:"btn-secondary",style:"padding:3px 9px",disabled:n>=max,onclick:()=>set(n+1)}, "\u25B2 Brew the next stage")));
+  } else if(n < max) box.append(el("div",{class:"muted",style:"margin-top:3px"}, "It has more to give. It needs another brew."));
+  return box;
+}
 /* Moves a specific weapon simply GRANTS, beyond the two standard Weapon-Move slots — a homebrew or
    artefact weapon whose text reads "grants Sacred Sword". Stored as free text so the GM can type
    anything; split here so every reader agrees on the shape. Unlike the Adept/Master slots these are
@@ -9820,7 +9933,7 @@ function trainerStruggle(t, w){
   const expert = weaponSkillRank(t, w) >= 5;             // Combat Expert+ → AC 3 / DB 5 (Herald of Pride may read Command/Intimidate)
   let ac = expert ? 3 : 4, db = expert ? 5 : 4, type = t.struggleType || "Normal", range = "Melee", name = "Struggle Attack";
   let cls = (type!=="Normal" && t.struggleSpecial && trainerStruggleCanBeSpecial(t)) ? "Special" : "Physical";
-  if(w){ ac += (w.acMod||0); db += (w.dbMod||0); type = w.type || type; range = w.range || range; name = w.name || "Weapon Strike";
+  if(w){ ac += (w.acMod||0); db += (w.dbMod||0) + corpseArmDB(t, w); type = w.type || type; range = w.range || range; name = w.name || "Weapon Strike";
     // "All Arcane Weapons modify Struggle Attacks to be Special Attacks" — everything else is Physical
     cls = isArcaneWeapon(w) ? "Special" : "Physical";
     // Arcanist's Soul Bond: +1 DB per Occult Education Rank above Novice (max +3)
@@ -9894,7 +10007,9 @@ function weaponsCard(t){
   if(!Array.isArray(t.weapons)) t.weapons = [];
   const card = el("div",{class:"card"}, el("h3",{},"Weapons",
     el("span",{class:"muted small"},"each becomes its own attack in Battle"),
-    el("button",{class:"linkbtn h-act", onclick:()=>{ t.weapons.push(newWeapon()); save(); renderTrainer(); }},"+ add")));
+    el("button",{class:"linkbtn h-act", onclick:()=>{ t.weapons.push(newWeapon()); save(); renderTrainer(); }},"+ add"),
+    isGM() ? Object.keys(WEAPON_GROWTH).map(id => el("button",{class:"linkbtn h-act",title:"GM: hand over a weapon that grows through tiers",
+      onclick:()=>{ t.weapons.push(newGrowthWeapon(id)); save(); renderTrainer(); }}, `\u{1F331} ${WEAPON_GROWTH[id].label}`)) : ""));
   if(!t.weapons.length){
     card.append(el("span",{class:"muted small"},"none — unarmed Struggle is Normal, Physical, AC 4, DB 4 (AC 3 / DB 5 at Combat Expert+)."));
     return card;
@@ -9926,6 +10041,7 @@ function weaponsCard(t){
         onchange:v=>{ w.deicide = v==="yes"; save(); renderTrainer(); }}),
     );
     box.append(r1, r2, r3, field("Notes","",{value:w.notes,onchange:v=>{ w.notes=v; save(); }}));
+    { const gb = weaponGrowthBox(t, w, isGM(), save, renderTrainer); if(gb) box.append(gb); }
     const ws = trainerStruggle(t, w);
     const wWhy = weaponSkillWhy(t, w);
     box.append(el("div",{class:"small",style:"margin-top:6px"}, el("b",{},"Attack: "),
@@ -9959,7 +10075,7 @@ function weaponsCard(t){
       const ok = weaponMoveRankOk(t, tier, w);
       box.append(el("div",{class:"small",style:`margin-top:2px;${ok?"":"opacity:.55"}`},
         el("span",{class:"muted"}, `+ ${tier==="master"?"Master":"Adept"} Technique `), mn+": ",
-        `${wm.frequency||""} · ${wm.class||""} · DB ${wm.damageBase}${w.dbMod?`+${w.dbMod}`:""}${soulBondApplies(t, w, mn)?`+${soulBondBonus(t)} Soul Bond`:""} · AC ${wm.ac}${w.acMod?`+${w.acMod}`:""} · ${wm.range||""}`,
+        `${wm.frequency||""} · ${wm.class||""} · DB ${wm.damageBase}${w.dbMod?`+${w.dbMod}`:""}${corpseArmDB(t, w)?"+1 Right Arm":""}${soulBondApplies(t, w, mn)?`+${soulBondBonus(t)} Soul Bond`:""} · AC ${wm.ac}${w.acMod?`+${w.acMod}`:""} · ${wm.range||""}`,
         !ok?el("span",{style:"color:var(--bad)"}, ` — needs ${weaponMoveNeed(w,tier).rank} ${weaponMoveNeed(w,tier).skill}`):"")); });
     card.append(box);
   });
@@ -10570,7 +10686,7 @@ function giftAbilityGrants(t){
    invisible on the sheet. */
 function trainerGrantedAbilities(t){
   if(!t) return [];
-  return [...new Set([...featureAbilityGrants(t), ...giftAbilityGrants(t), ...usurpSharedAbilities(t)])];
+  return [...new Set([...featureAbilityGrants(t), ...giftAbilityGrants(t), ...usurpSharedAbilities(t), ...weaponGrowthAbilities(t)])];
 }
 /* The picker button for a multi-option Embrace grant, styled like Power of Rage's. */
 function featureAbilityPick(t, f, rerender, persist){
@@ -11336,7 +11452,7 @@ function trainerAttackProfile(t, weaponMoveName, w, asWeaponAttack){
     if(m) return { name:m.name,
       type: isDeicideWeapon(w) ? "Typeless"
           : strikeTy || arcaneAttackType(t, w) || ((w&&w.type&&w.type!=="Normal")?w.type:(m.type||"Normal")),
-      damageBase:Math.min(28,(sd.db||0)+(w?w.dbMod:0)+((w && soulBondApplies(t, w, m.name)) ? soulBondBonus(t) : 0)), dbNote:sd.note, ac:(m.ac!=null?m.ac:4)+(w?w.acMod:0),
+      damageBase:Math.min(28,(sd.db||0)+(w?w.dbMod:0)+corpseArmDB(t, w)+((w && soulBondApplies(t, w, m.name)) ? soulBondBonus(t) : 0)), dbNote:sd.note, ac:(m.ac!=null?m.ac:4)+(w?w.acMod:0),
       range:weaponizeRange(m.range||"Melee", w, asWeaponAttack), cls:m.class||"Physical",
       frequency:trainerMoveFreq(t, m), effect:m.effect, weapon:w, move:m, weaponAttack:!!(w && asWeaponAttack),
       deicide:isDeicideWeapon(w), soul: (w && soulBondApplies(t, w, m.name)) ? soulBondBonus(t) : 0 };
@@ -17296,7 +17412,7 @@ var CORPSE_PIECES = [
     power:"After any roll the holder can see is resolved: undo it and roll it again. That covers a crit, a miss, a capture, anything. The Eyes can also see where every other piece is, anywhere in the region.",
     cost:"The holder spends a moment living in the other timeline and loses their next Standard Action." },
   { key:"rightArm", name:"Right Arm", title:"the Sword Hand", icon:"\u{1F5E1}", freq:"Daily - Free Action",
-    power:"The hand never lets go of a weapon: any weapon the holder wields counts as at least Adept skill for its Weapon Moves and Struggle Attacks (never lowering a better Skill). Vorpal Strike (Daily, Free Action, after a hit, with or without a weapon): one target hit becomes one step more vulnerable to all damage for a full round.",
+    power:"The hand was made to carry a legend. Every weapon the holder wields hits harder (+1 Damage Base on its Weapon Moves and Struggle Attacks), and the holder can bear legendary weaponry that would break an ordinary wielder. Vorpal Strike (Daily, Free Action, after a hit, with or without a weapon): one target hit becomes one step more vulnerable to all damage for a full round.",
     secret:"Excalibur stays wherever Jesus fell, stuck fast, and only the Right Arm can lift it. The holder wields it with his skill: Sacred Sword, Regal Challenge and the Swift Action Type change; Backswing and Triple Threat, as if their weapon Skill were Master; and every hit with Excalibur strips one Combat Stage of the holder's choice.",
     cost:"When the holder uses Vorpal Strike, they're also one step more vulnerable to all damage until the round ends." },
   { key:"leftArm", name:"Left Arm", title:"Destruction", icon:"✋", freq:"Daily - Standard Action",
@@ -19453,6 +19569,7 @@ function renderPokemon(){
       title:"share your EXP pool across all your Pokémon, with a preview of the Levels and Moves it buys"},
       `📊 Spread EXP${c.trainer?.xpPool ? ` (${c.trainer.xpPool})` : ""}`));
   if(bar.children.length) root.append(bar);
+  if(typeof xmasBanner === "function"){ const b = xmasBanner(c); if(b) root.append(b); }   // \u{1F384} christmas.js
 
   if(!c.pokemon.length){
     if(mayAdd) root.append(el("div",{class:"addcard", onclick:()=>addPokemon()}, "＋ Add your first Pokémon"));
@@ -23599,8 +23716,11 @@ function xpRow(p){
     const n=parseInt(addBox.value)||0; addBox.value=""; if(!n) return;
     if(n>0 && t && !isGM()){
       if(typeof t.xpPool!=="number") t.xpPool = 0;
-      if(n > t.xpPool){ toast(`Only ${t.xpPool} EXP in the pool — ask the GM to send more`); return; }
-      t.xpPool -= n;
+      const xm = p.xmas ? Math.max(0, t.xmasXpPool||0) : 0;        // \u{1F384} leftover Christmas EXP goes first, on Christmas Pokémon only
+      if(n > t.xpPool + xm){ toast(`Only ${t.xpPool + xm} EXP in the pool — ask the GM to send more`); return; }
+      const fromX = Math.min(xm, n);
+      if(fromX) t.xmasXpPool = xm - fromX;
+      t.xpPool -= (n - fromX);
     }
     setMonXP(p, p.xp + n);
   };
@@ -23614,7 +23734,8 @@ function xpRow(p){
     el("button",{class:"btn-secondary",style:"padding:5px 12px",title:"share your EXP pool across all your Pokémon, with a preview of the Levels and Moves it buys",
       onclick:()=>openExpSpread(p.id)},"📊 Spread EXP")));
   if(!isGM() && t) wrap.append(el("div",{class:"small muted",style:"margin-top:4px"},
-    `EXP pool: ${t.xpPool||0} — from your GM's "📤 Send EXP". It is spent on Pokémon only; your Trainer's own EXP comes from the GM separately.`));
+    `EXP pool: ${t.xpPool||0}` + (p.xmas && t.xmasXpPool ? ` + \u{1F384} ${t.xmasXpPool} Christmas EXP (spent first, on Christmas Pokémon only)` : "")
+    + ` — from your GM's "📤 Send EXP". It is spent on Pokémon only; your Trainer's own EXP comes from the GM separately.`));
   wrap.append(el("div",{class:"hpbar",style:"margin-top:6px"},
     el("i",{style:`width:${pct}%;background:var(--accent)`})));
   return wrap;
@@ -23670,14 +23791,17 @@ function monLevelMilestones(p){
     add(lv, { kind:"tp", text:"🎓 TP", title:"+1 Tutor Point" });
   return out;
 }
-function openExpSpread(focusId){
+function openExpSpread(focusId, opts){
+  opts = opts || {};
   const c = activeChar(), t = c?.trainer;
+  /* \u{1F384} leftover Christmas EXP (t.xmasXpPool, see christmas.js) buys Levels for Christmas Pokémon only */
+  const key = opts.xmas ? "xmasXpPool" : "xpPool";
   if(!c || !t){ toast("No character open"); return; }
   if(mode==="cloud" && cloud.activeId && !canEditActive()){ toast("You can only spread EXP on your own sheet"); return; }
   const gm = isGM();
-  const pool = () => Math.max(0, t.xpPool || 0);
-  const mons = c.pokemon.slice().sort((a,b) => (b.onTeam?1:0) - (a.onTeam?1:0));
-  if(!mons.length){ toast("No Pokémon on this sheet"); return; }
+  const pool = () => Math.max(0, t[key] || 0);
+  const mons = c.pokemon.filter(p => !opts.xmas || p.xmas).sort((a,b) => (b.onTeam?1:0) - (a.onTeam?1:0));
+  if(!mons.length){ toast(opts.xmas ? "No Christmas Pokémon on this sheet" : "No Pokémon on this sheet"); return; }
   const plan = new Map(mons.map(p => [p.id, 0]));
   const total = () => [...plan.values()].reduce((a,b) => a+b, 0);
   const left = () => gm ? Infinity : pool() - total();
@@ -23692,7 +23816,7 @@ function openExpSpread(focusId){
   const drawHead = () => {
     head.innerHTML = "";
     head.append(
-      el("span",{class:"pill",style:"font-weight:700"}, gm ? `Pool ${pool()} (GM: not limited)` : `Pool ${pool()} EXP`),
+      el("span",{class:"pill",style:"font-weight:700"}, gm ? `Pool ${pool()} (GM: not limited)` : `${opts.xmas ? "\u{1F384} Christmas pool" : "Pool"} ${pool()} EXP`),
       el("span",{}, `Assigned `, el("b",{}, String(total()))),
       gm ? "" : el("span",{class: left() < 0 ? "warnbox" : ""}, `Left `, el("b",{}, String(left()))));
   };
@@ -23833,14 +23957,14 @@ function openExpSpread(focusId){
       tp += Math.max(0, tpSync(p));
       if(p.level > was) ups.push(`${nameOf(p)} Lv ${p.level}`);
     });
-    if(!gm){ if(typeof t.xpPool !== "number") t.xpPool = 0; t.xpPool = Math.max(0, t.xpPool - n); }
+    if(!gm){ if(typeof t[key] !== "number") t[key] = 0; t[key] = Math.max(0, t[key] - n); }
     save(); closeModal(); render();
     toast(`Spread ${n} EXP` + (ups.length ? ` — ${ups.join(", ")} 🎉` : "")
       + (tp > 0 ? ` · +${tp} Tutor Point${tp===1?"":"s"} 🎓` : ""));
   };
   const confirmBtn = el("button",{class:"btn-primary",onclick:confirm},"✓ Confirm");
   drawAll();
-  modal({ title:"📊 Spread EXP", bodyNode:wrap, footNodes:[
+  modal({ title:opts.xmas ? "\u{1F384} Spread Christmas EXP" : "📊 Spread EXP", bodyNode:wrap, footNodes:[
     el("button",{class:"btn-secondary",onclick:()=>{ rows.forEach(({p}) => plan.set(p.id, 0));
       wrap.querySelectorAll("input[type=number]").forEach(b => b.value = ""); drawAll(); }},"Reset"),
     el("button",{class:"btn-secondary",onclick:closeModal},"Cancel"),
@@ -25258,15 +25382,33 @@ const ATE_ABILITIES = [
   ["Aerilate","Flying"], ["Pixilate","Fairy"], ["Galvanize","Electric"],
   ["Refridgerate","Ice"], ["Refrigerate","Ice"],   // DB carries the "Refridgerate" typo; accept both
   ["Mentalize","Psychic"],                          // homebrew — Mega Machamp's Mega Ability
+  /* homebrew — Mega Typhlosion: retypes FIRE Moves (3rd field = the Type it converts from) and is
+     opt-in (4th field): the roll opens as Fire and the player ticks it to send the Move out Electric. */
+  ["Fulminate","Electric","Fire",true],
+  /* homebrew — Mega Mismagius: any Move with the Sonic keyword, whatever its Type ("*" in the 3rd
+     field = any Type; 5th field = the keyword the Move must carry). On by default like Pixilate. */
+  ["Magic Voice","Fairy","*",false,"Sonic"],
+  /* homebrew — Mega Noivern: same Sonic retype, but to Dark, and (6th field = grantsStab) the retyped
+     Move ALSO gains STAB even though the user isn't Dark-Type. Only those Moves — nothing else Dark. */
+  ["Umbral Resonance","Dark","*",false,"Sonic",true],
+  /* homebrew — Mega Maushold: a damaging Normal Move may go out Ghost instead (a plain "−ate", on by default;
+     the user is Normal/Ghost, so the retyped Move keeps STAB on its own) */
+  ["Spectriate","Ghost"],
 ];
-/* Does an "−ate" ability apply to this move? → {ability, type} or null. A move qualifies only if it's
-   a damaging Normal-Type Move (Struggle counts) and the Pokémon isn't running Normalize. */
+/* Does an "−ate" ability apply to this move? → {ability, type, from, optIn} or null. A move qualifies
+   only if it's a damaging Move of the Type the ability converts (Normal unless the table says
+   otherwise; Struggle counts) and the Pokémon isn't running Normalize. optIn ones start unticked. */
 function ateInfo(p, m){
   if(hasAbility(p, "Normalize")) return null;
   const baseType = (m && m.type) || "Normal";
   const damaging = /phys|spec/i.test(m?.class||"") || m?.damageBase!=null;
-  if(baseType!=="Normal" || !damaging) return null;
-  for(const [ab,ty] of ATE_ABILITIES) if(hasAbility(p, ab)) return {ability:ab, type:ty};
+  if(!damaging) return null;
+  const kwText = `${m?.range||""} ${m?.keywords||""}`;
+  for(const [ab,ty,from,optIn,kw,stab] of ATE_ABILITIES){
+    if(from==="*" ? baseType===ty : baseType!==(from||"Normal")) continue;      // "*" = any Type but its own
+    if(kw && !new RegExp(`\\b${kw}\\b`, "i").test(kwText)) continue;          // e.g. Magic Voice: Sonic Moves only
+    if(hasAbility(p, ab)) return {ability:ab, type:ty, from:from==="*" ? baseType : (from||"Normal"), optIn:!!optIn, stab:!!stab};
+  }
   return null;
 }
 /* Move Sync (Type Ace branch, Core p.119): permanently retypes the one Move a Trainer with the
@@ -25296,18 +25438,27 @@ function teraMoveType(p, m){
    the start of each of its turns (o.variant, see hungerMode), and picking Hangry as Morpeko's form on
    the sheet counts the same. Only the Hunger Switch Pokémon has a Mode at all — anyone else's Aura Wheel
    stays the Electric it's printed as. */
-function auraWheelDark(p, m){
-  return !!(p && m && /^aura wheel$/i.test(String(m.name || "").trim())
-    && (hasAbility(p, "Hunger Switch") || /morpeko/i.test(String(p.species || ""))) && hungerMode(p) === "Hangry");
+function auraWheelDark(p, m, opts){
+  if(!(p && m && /^aura wheel$/i.test(String(m.name || "").trim()))) return false;
+  /* Mega Morpeko's Insatiable: it CHOOSES Electric or Dark per roll (a checkbox on the roll card) */
+  if(hasAbility(p, "Insatiable")) return !!(opts && opts.auraDark);
+  return !!((hasAbility(p, "Hunger Switch") || /morpeko/i.test(String(p.species || ""))) && hungerMode(p) === "Hangry");
+}
+/* Mega Noivern's Umbral Resonance: a Sonic Move that goes out Dark-Type (retyped, or already Dark like
+   Snarl) gains STAB even though the user isn't Dark. Nothing else Dark gets it. */
+function umbralStab(p, m, mtype){
+  if(mtype !== "Dark" || !p || !m || !hasAbility(p, "Umbral Resonance")) return false;
+  const damaging = /phys|spec/i.test(m.class||"") || m.damageBase!=null;
+  return damaging && /\bSonic\b/i.test(`${m.range||""} ${m.keywords||""}`);
 }
 function effectiveMoveType(p, m, opts={}){
   if(hasAbility(p, "Normalize")) return "Normal";
   const sync = moveSyncType(p, m); if(sync) return sync;               // permanent retype wins over −ate
-  if(auraWheelDark(p, m)) return "Dark";                               // Aura Wheel in Hangry Mode
+  if(auraWheelDark(p, m, opts)) return "Dark";                               // Aura Wheel in Hangry Mode
   if(tinkerSteel(p, m)) return "Steel";                                // Tinker: its scrap weapon's Moves may be Steel
   const tera = teraMoveType(p, m); if(tera) return tera;               // Tera Blast / Tera Starstorm
   const rev = revelationDanceType(p, m); if(rev) return rev;           // Revelation Dance: the user's primary Type
-  if(!opts.noAte){ const a = ateInfo(p, m); if(a) return a.type; }   // −ate re-types Normal moves (togglable in openMoveRoll)
+  if(!opts.noAte){ const a = ateInfo(p, m); if(a && (!a.optIn || opts.ateOn)) return a.type; }   // −ate re-types Normal moves (togglable in openMoveRoll)
   return (m && m.type) || "Normal";
 }
 /* Revelation Dance "is the same Type as the user's primary Type (aka the first one in its Pokedex
@@ -27490,12 +27641,13 @@ function syncHungerBuff(o){
   if(!Array.isArray(o.buffs)) o.buffs = [];
   o.buffs = o.buffs.filter(b => b.key !== "hunger-switch");
   const full = hungerMode(o) === "Full Belly", cyc = hasAbility(o, "Ravenous Cycle");
+  const both = hasAbility(o, "Insatiable");   // Mega Morpeko: both Modes' bonuses at once; the flip only feeds Ravenous Cycle
   /* Ravenous Cycle (High Ability): Full Belly pays a Tick of Temp HP (see the hook); Hangry adds +3 Movement */
-  const mods = full ? { acc:3, eva:2 } : { dmg:10, crit:2 };
+  const mods = both ? { acc:3, eva:2, dmg:10, crit:2 } : full ? { acc:3, eva:2 } : { dmg:10, crit:2 };
   if(cyc && !full) mods.move = 3;
-  researchBuff(o, { key:"hunger-switch", name: full ? "Full Belly Mode" : "Hangry Mode", cat:"Ability",
+  researchBuff(o, { key:"hunger-switch", name: both ? "Insatiable (Full Belly + Hangry)" : full ? "Full Belly Mode" : "Hangry Mode", cat:"Ability",
     dur:"until its next turn", mods,
-    note: (full ? "+3 to Accuracy Rolls and +2 Evasion." : "+10 to Damage Rolls and +2 Crit Range; Aura Wheel is Dark-Typed.")
+    note: (both ? "+3 Accuracy, +2 Evasion, +10 Damage and +2 Crit Range at once; Aura Wheel is Electric or Dark, its choice." : full ? "+3 to Accuracy Rolls and +2 Evasion." : "+10 to Damage Rolls and +2 Crit Range; Aura Wheel is Dark-Typed.")
       + (cyc && !full ? " Ravenous Cycle: also +3 Movement." : "") });
 }
 /* ---- Boss Template: Drowsy / Chilled (Running the Game p.488) ---------------------------------
@@ -30948,7 +31100,7 @@ function openMoveRoll(p, m, sp, opts={}){
      always had and gains none on its new Type - it gets a flat +10 instead (teraDamageBonus). */
   const types = monStabTypes(p, sp);
   const ate = ateInfo(p, m);            // an "−ate" ability that could re-type this Normal move
-  const ateOn = ate ? !opts.ateOff : false;   // default ON (it's a Free Action the user always takes)
+  const ateOn = ate ? (ate.optIn ? !!opts.ateOn : !opts.ateOff) : false;   // default ON (a Free Action the user always takes) — except opt-in ones (Fulminate)
   /* Anchored (Dhelmise): a Swift Action can shift its Anchor token, then immediately follow up with a
      damaging attack originating FROM the anchor — melee range, +2d6 damage, Physical Class. There's no
      map token here, so this is a per-roll toggle: off by default since it's a choice, not automatic. */
@@ -30961,7 +31113,7 @@ function openMoveRoll(p, m, sp, opts={}){
   // a Sync retype, an "−ate") still takes precedence, so only override when nothing else did.
   // (Normalize needs naming outright: both Moves are printed Normal-Type, so "nothing retyped it"
   // can't tell a Normalize'd Move apart from an untouched one.)
-  const naturalType = effectiveMoveType(p, m, {noAte: ate && !ateOn});
+  const naturalType = effectiveMoveType(p, m, {noAte: ate && !ateOn, ateOn, auraDark: !!opts.auraDark});
   const fieldType = (naturalType === ((m && m.type) || "Normal") && !hasAbility(p,"Normalize"))
     ? fieldMoveType(m) : null;
   /* Judgement / Techno Blast: the Move's own Type is whatever the user says it is, so the pick beats
@@ -30981,7 +31133,8 @@ function openMoveRoll(p, m, sp, opts={}){
      clause restricts that to Steel-Type Moves originating from the Anchor, so it only fires
      alongside the Anchored toggle below (it does nothing for a Steel move thrown normally). */
   const noStab = isTinkerWeaponMove(p, m);          // a Tinker's Weapon Moves never gain STAB
-  const stab = !noStab && ((mtype && types.includes(mtype)) || (mtype==="Steel" && anchorOn && hasAbility(p, "Steelworker"))
+  const stab = !noStab && ((mtype && types.includes(mtype)) || umbralStab(p, m, mtype)   // Umbral Resonance: Dark-Type Sonic Moves get STAB
+    || (mtype==="Steel" && anchorOn && hasAbility(p, "Steelworker"))
     || (hasAbility(p, "Eggscellence") && /^(barrage|egg bomb)$/i.test(String(m.name || "")))   // Eggscellence: STAB on Barrage and Egg Bomb
     || (hasAbility(p, "Rocky Payload") && mtype === "Rock"));                                   // Rocky Payload (Bonus): STAB on Rock-Type Moves
   /* Versatile (Tera Blast, Order Up, Redline): Physical or Special at the user's choice. It opens on
@@ -31406,16 +31559,29 @@ function openMoveRoll(p, m, sp, opts={}){
   /* --- "−ate" ability toggle (Aerilate / Pixilate / Galvanize / Refrigerate) --- it re-types this
      Normal move, which can gain OR lose STAB, so let the player flip it per-roll and see the effect. */
   if(ate){
-    const stabWith = types.includes(ate.type), stabAs = types.includes("Normal");
+    const stabWith = types.includes(ate.type) || !!ate.stab, stabAs = types.includes(ate.from);
     const card = el("div",{class:"card",style:`background:var(--panel);border:1px solid ${ateOn?"var(--accent)":"var(--line)"};margin:0 0 12px`});
     const lbl = el("label",{style:"display:flex;gap:8px;align-items:flex-start;cursor:pointer"});
     const cb = el("input",{type:"checkbox"}); cb.checked = ateOn;
-    cb.addEventListener("change",()=>{ closeModal(); openMoveRoll(p, m, sp, Object.assign({}, opts, {ateOff: !cb.checked})); });
+    cb.addEventListener("change",()=>{ closeModal(); openMoveRoll(p, m, sp, Object.assign({}, opts, {ateOff: !cb.checked, ateOn: cb.checked})); });
     lbl.append(cb, el("div",{},
       el("div",{class:"small",style:"font-weight:700"}, `⚡ ${ate.ability}: retype to ${ate.type}`),
       el("div",{class:"small muted"},
         ateOn ? `Active — this move is ${ate.type}-Type.${stabWith?" STAB applies (+2 DB).":" No STAB from this type."}`
-              : `Off — this move stays Normal-Type.${stabAs?" STAB applies (+2 DB).":" No STAB."}`)));
+              : `Off — this move stays ${ate.from}-Type.${stabAs?" STAB applies (+2 DB).":" No STAB."}`)));
+    card.append(lbl); body.append(card);
+  }
+
+  /* --- Insatiable (Mega Morpeko): Aura Wheel is Electric or Dark, the user's choice per roll --- */
+  if(hasAbility(p, "Insatiable") && /^aura wheel$/i.test(String(m?.name||"").trim())){
+    const dk = !!opts.auraDark;
+    const card = el("div",{class:"card",style:`background:var(--panel);border:1px solid ${dk?"var(--accent)":"var(--line)"};margin:0 0 12px`});
+    const lbl = el("label",{style:"display:flex;gap:8px;align-items:flex-start;cursor:pointer"});
+    const cb = el("input",{type:"checkbox"}); cb.checked = dk;
+    cb.addEventListener("change",()=>{ closeModal(); openMoveRoll(p, m, sp, Object.assign({}, opts, {auraDark: cb.checked})); });
+    lbl.append(cb, el("div",{},
+      el("div",{class:"small",style:"font-weight:700"}, "\u{1F32D} Insatiable: Aura Wheel goes out Dark"),
+      el("div",{class:"small muted"}, dk ? "Dark-Type. STAB applies (+2 DB)." : "Electric-Type (as printed). STAB applies (+2 DB).")));
     card.append(lbl); body.append(card);
   }
 
@@ -34683,9 +34849,11 @@ const FOE_FX = {
           if(P.stealCS){ Object.keys(x.obj.cs).forEach(k => { c.cs[k] = Math.max(-6, Math.min(6, (c.cs[k] || 0) + x.obj.cs[k])); }); x.obj.cs = {}; bits.push(`${ownerLabel(c)} takes every Combat Stage`); }
           if(P.swapCS){ P.swapCS.forEach(k => { const a = c.cs[k] || 0; c.cs[k] = x.obj.cs[k] || 0; x.obj.cs[k] = a; }); bits.push(`${P.swapCS.map(statLbl).join(" & ")} Combat Stages traded`); }
           const held = o => String((o && o.heldItem) || "").trim();
+          /* every item swap / theft / gift is on loan until the end of the Scene (End Scene hands each item back) unless the Move says it is permanent (P.itemKeep) */
+          if(!P.itemKeep && (P.itemTake || P.itemGive || P.itemSwap)){ trickRemember(c); trickRemember(x.obj); }
           if(P.itemTake){ if(held(c)) bits.push(`${ownerLabel(c)} already holds an item`); else if(!held(x.obj)) bits.push(`${ownerLabel(x.obj)} holds nothing`);
             else { c.heldItem = x.obj.heldItem; x.obj.heldItem = ""; bits.push(`${ownerLabel(c)} takes ${c.heldItem}`); } }
-          if(P.itemSwap){ if(P.itemTrick){ trickRemember(c); trickRemember(x.obj); }   // Trick lasts until the end of the Scene
+          if(P.itemSwap){
             const a = held(c), b = held(x.obj); c.heldItem = b; x.obj.heldItem = a;
             try{ syncHeldStatuses(c); syncHeldStatuses(x.obj); }catch(e){}   // a Flame / Toxic Orb starts working on its new holder
             bits.push(a || b ? `${ownerLabel(c)} \u2194 ${ownerLabel(x.obj)}: ${ownerLabel(c)} now holds ${b || "nothing"}, ${ownerLabel(x.obj)} holds ${a || "nothing"}` : "neither holds anything"); }
@@ -44844,6 +45012,7 @@ async function sendEncMonToPC(enc, p, list){
   (m.altForms || []).forEach(a => { a.on = false; });   // ...nor does a worn alternate-form picture
   stripAuras(m);                                        // ...nor its Legendary Auras (encounter-only)
   m._pcFrom = "Encounter"+(enc.name?": "+enc.name:""); m._pcAt = Date.now();
+  if((typeof xmasModeOn === "function" && xmasModeOn()) || enc.region === "christmas") m.xmas = true;   // \u{1F384} caught in the special
   cloud.pc.data.pokemon.push(m);
   const i = list.indexOf(p); if(i>=0) list.splice(i,1);   // caught → leaves the encounter
   removeEncMonTokens(p.id);                                // and clear its token off any battle map
@@ -45326,6 +45495,7 @@ function encWeaponsCard(t, key){
       field("Moves this weapon grants","",{value:w.grantedMoves||"",
         onchange:v=>{ w.grantedMoves=v; saveEnc(); renderEncounters(); }}),
       field("Notes","",{value:w.notes,onchange:v=>{ w.notes=v; saveEnc(); }}));
+    { const gb = weaponGrowthBox(t, w, true, saveEnc, renderEncounters); if(gb) box.append(gb); }
     body.append(box);
   });
   det.append(body);
@@ -48697,7 +48867,8 @@ function statusVeilNotes(o, active, kind, veils){
    with the first token's (sweepMapAuras), and a hit that ticks both lands once (attackTargetWidget). Taking the twin
    off by hand sets `noTwin` on the first token, and the token menu's tick puts it back. */
 function hasFamilyUnit(o){
-  try{ return !!o && !isTrainerOwner(o) && ownerHasAbility(o, "Family Unit"); }catch(e){ return false; }
+  /* a Mega Maushold is the whole family merged into ONE hivemind — a single body, so no second token */
+  try{ return !!o && !o.mega && !isTrainerOwner(o) && ownerHasAbility(o, "Family Unit"); }catch(e){ return false; }
 }
 function sweepFamilyUnits(map){
   if(!map || mode !== "cloud" || !cloud.isGM) return false;
@@ -49406,7 +49577,8 @@ function simProfile(A, atk, cfg){
   const mtype  = fcMode==="fire" ? "Fire" : rawType;
   // Pokémon get STAB from their own Types; a Trainer only through Type Expertise (never on Struggle)
   const stab   = A.isT ? trainerStab(p, mtype, atk.struggle)
-                       : (!!mtype && !isTinkerWeaponMove(p, atk.m) && monStabTypes(p).includes(mtype));
+                       : (!!mtype && !isTinkerWeaponMove(p, atk.m) && (monStabTypes(p).includes(mtype)
+                          || umbralStab(p, atk.m, mtype)));
   // Both add the Attack / Sp.Attack that matches the Move's class — a Trainer swinging a weapon
   // uses Attack (Core p.286), but a Special Move a Feature granted them uses Sp.Attack. Combat
   // Stages are applied on both sides here (`totals`/`eff`), same as the Defense they're measured
@@ -51091,7 +51263,7 @@ function moveRollFactsHTML(p, m, sp){
     // Fiery Crash opens on its +2 Damage Base, not on the Fire retype, so the Type is unaffected
     const mtype = typePick || fieldType || naturalType;
     const fc    = fieryCrashInfo(p, m, mtype);
-    const stab  = !!(mtype && types.includes(mtype)) && !isTinkerWeaponMove(p, m);
+    const stab  = !!((mtype && types.includes(mtype)) || umbralStab(p, m, mtype)) && !isTinkerWeaponMove(p, m);
     const versatile = isVersatileMove(m);
     const versSpec  = versatile ? versatileDefaultSpec(d.eff.atk, d.eff.spatk) : false;
     const isPhys = versatile ? !versSpec : /phys/i.test(m.class||"");
@@ -51181,7 +51353,7 @@ function moveRollFactsHTML(p, m, sp){
       why.push(`Type ${printedType} → ${mtype} — ${src}`);
     }
     if(dealsDmg) why.push(stab
-      ? `+2 Damage Base — STAB (${monLabel(p)} is ${types.join(" / ")||"—"}-Type)`
+      ? `+2 Damage Base — STAB (${(mtype && !types.includes(mtype) && umbralStab(p, m, mtype)) ? "Umbral Resonance: Sonic Moves count as the user's Type" : `${monLabel(p)} is ${types.join(" / ")||"—"}-Type`})`
       : `No STAB — ${monLabel(p)} is ${types.join(" / ")||"typeless"}, this goes out ${mtype}-Type`);
     abilMods.why.forEach(w => why.push(w));
     if(bm.db)   why.push(`${bm.db>0?"+":"−"}${Math.abs(bm.db)} Damage Base — buffs (${buffSources(p,"db")})`);
@@ -51202,7 +51374,8 @@ function moveRollFactsHTML(p, m, sp){
 
     /* --- and what the dice window will still ask before it rolls --- */
     const asks = [];
-    if(ate) asks.push(`${ate.ability} — keep it ${ate.type}-Type, or send it out as Normal`);
+    if(ate) asks.push(ate.optIn ? `${ate.ability} — keep it ${ate.from}-Type, or send it out as ${ate.type}`
+                                : `${ate.ability} — keep it ${ate.type}-Type, or send it out as ${ate.from}`);
     if(typePick) asks.push(`${m.name} goes out as whatever Type you choose \u2014 shown here as ${mtype}`);
     if(sp2 && (sp2.kind === "doubleStrike" || sp2.kind === "tripleKick"))
       asks.push(`how many of its ${sp2.kind === "tripleKick" ? "three kicks" : "two strikes"} connect \u2014 shown here with all of them landing`);
@@ -51322,7 +51495,9 @@ const AUTOMATED_ABILITIES = {
   "galvanize":"Normal damaging moves can be retyped to Electric (toggle in the move roll — affects STAB).",
   "refridgerate":"Normal damaging moves can be retyped to Ice (toggle in the move roll — affects STAB).",
   "refrigerate":"Normal damaging moves can be retyped to Ice (toggle in the move roll — affects STAB).",
+  "fulminate":"Fire damaging moves can be sent out Electric instead (tick it in the move roll — off by default; affects STAB and effectiveness).",
   "mentalize":"Normal damaging moves can be retyped to Psychic (toggle in the move roll — affects STAB).",
+  "magic voice":"Damaging Sonic moves (Hyper Voice, Echoed Voice, Uproar…) can be retyped to Fairy (toggle in the move roll — on by default; affects STAB and effectiveness).",
   "steelworker":"Steel-Type moves get STAB (regardless of this Pokémon's own Types) when the Anchored toggle below is on.",
   "anchored":"Move roll toggle: originate the attack from the Anchor — Melee/1 Target, +2d6 damage, forced Physical Class, and (with Steelworker) STAB on Steel-Type moves.",
   "mesmerizer":"Sonic Moves Infatuate their targets on 19+ (17+ with Serene Grace) \u2014 shown on the roll as an Effect Range.",
@@ -51498,6 +51673,10 @@ function openDexMove(name, ret){
 function speciesModal(s, mon){
   if(!s) return;
   const bs=s.baseStats;
+  // the species this Mega comes from (the first form its stone works on), for the stat-change readout
+  const megaBase = /^mega\s/i.test(s.name || "")
+    ? (D.species.find(x => !/^mega\s/i.test(x.name) && megaBaseMatch(s.name.toLowerCase(), x.name.toLowerCase())) || null)
+    : null;
   let html = `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
       <img class="sprite s-lg" loading="lazy" src="${speciesArtChain(s.name,false)[0]}" alt="${esc(s.name)}"
            data-art='${JSON.stringify(speciesArtChain(s.name,false).slice(1))}' onerror="artFallbackInline(this)">
@@ -51506,8 +51685,12 @@ function speciesModal(s, mon){
       ${s.height?`<div class="r-meta" style="margin-top:4px">${esc(s.height)}</div>`:""}</div>
     </div>
     <div class="statgrid" style="margin-bottom:10px">
-      ${STATS.map(([k,l])=>`<div class="stat"><div class="lbl">${l}</div><div class="big">${bs[k]??"?"}</div></div>`).join("")}
-    </div>`;
+      ${STATS.map(([k,l])=>{
+        /* a Mega's tile also shows what Mega Evolving adds over its base form (+3 / −1 / blank when unchanged) */
+        const dl = megaBase ? (bs[k] - megaBase.baseStats[k]) : 0;
+        const dTag = dl ? `<div class="small" style="font-weight:700;color:${dl>0?"var(--good,#2e9d4f)":"var(--bad)"}">${dl>0?"+":"\u2212"}${Math.abs(dl)}</div>` : "";
+        return `<div class="stat"><div class="lbl">${l}</div><div class="big">${bs[k]??"?"}</div>${dTag}</div>`; }).join("")}
+    </div>${megaBase ? `<div class="small muted" style="margin:-4px 0 10px">Green/red = change from ${esc(megaBase.name)} when it Mega Evolves (${STATS.map(([k])=>megaBase.baseStats[k]).join(" / ")} \u2192 ${STATS.map(([k])=>bs[k]).join(" / ")}, total ${Object.values(megaBase.baseStats).reduce((a,b)=>a+b,0)} \u2192 ${Object.values(bs).reduce((a,b)=>a+b,0)}).</div>` : ""}`;
   const caps=[]; const c=s.capabilities||{};
   if(c.overland)caps.push(`Overland ${c.overland}`); if(c.sky)caps.push(`Sky ${c.sky}`); if(c.swim)caps.push(`Swim ${c.swim}`);
   if(c.levitate)caps.push(`Levitate ${c.levitate}`); if(c.burrow)caps.push(`Burrow ${c.burrow}`);
@@ -55037,6 +55220,7 @@ function sendPokemonToRow(targetId, mon){
   const m = normPokemon({ ...mon, id: uid() });
   m.currentHP = null;                                   // arrives at full HP
   if(isPlayerRow(row)) stripAuras(m);                   // Legendary Auras never travel to a player
+  if(typeof xmasModeOn === "function" && xmasModeOn()) m.xmas = true;   // \u{1F384} handed out during the special
   row.data.pokemon = row.data.pokemon || [];
   if(row.data.pokemon.filter(p=>p.onTeam).length >= partyCap(row.data.trainer)) m.onTeam = false;  // party full → box
   row.data.pokemon.push(m);
@@ -55585,7 +55769,7 @@ function dexHolders(all){
   if(mode === "cloud"){
     Object.values(cloud.byId).forEach(r=>{
       const c = r && r.data; if(!c || charArchived(c)) return;
-      push({ id:r.id, label: c.name || r.owner_name || "(unnamed)", where:"party", mons: c.pokemon || [] });
+      push({ id:r.id, label: c.name || r.owner_name || "(unnamed)", where:"party", mons: (c.pokemon || []).concat((c.xmasStash && c.xmasStash.pokemon) || []) });   // \u{1F384} set-aside Pokémon still count
     });
     push({ id:"__pc__", label:"the PC", where:"pc",
            mons: (cloud.pc && cloud.pc.data && cloud.pc.data.pokemon) || [] });
@@ -56110,7 +56294,9 @@ function renderPC(){
         " to join your campaign, then come back to this tab.")));
     return;
   }
-  const pc = cloud.pc?.data?.pokemon || [];
+  const pcAll = cloud.pc?.data?.pokemon || [];
+  const xmasOn = typeof xmasModeOn === "function" && xmasModeOn();
+  const pc = xmasOn ? pcAll.filter(m => m && m.xmas) : pcAll;   // \u{1F384} the special: only what was caught there
   const targets = pcTargetRows();
   if(!pcTargetId || !targets.find(r=>r.id===pcTargetId)) pcTargetId = pcDefaultTargetId();
 
@@ -56128,6 +56314,9 @@ function renderPC(){
     head.append(el("div",{class:"muted small",style:"margin-top:8px"},
       "You have no character yet — tap ＋ New (top bar) to create one, then withdraw."));
   }
+  if(xmasOn) head.append(el("div",{class:"small",style:"margin-top:8px"},
+    "\u{1F384} Christmas special: only the Pokémon caught in the special are in the PC right now"
+    + (cloud.isGM ? ` (${pcAll.length - pc.length} others are set aside until it ends).` : ".")));
   root.append(head);
 
   // filters
@@ -56453,7 +56642,7 @@ function activeMap(){ const meta=activeMapMeta(); return meta.maps.find(m=>m.id=
    (localStorage), never synced: players see whatever map the GM pushes, region or not. Anything new
    made while it is on (a map, an encounter, a rolled or built one) is filed into the region.
 =================================================================== */
-const SITE_REGIONS = [ { key:"desert", name:"Desert", icon:"\u{1F3DC}\uFE0F" } ];
+const SITE_REGIONS = [ { key:"desert", name:"Desert", icon:"\u{1F3DC}\uFE0F" }, { key:"christmas", name:"Christmas", icon:"\u{1F384}" } ];
 let siteRegion = "";
 try{ siteRegion = localStorage.getItem("ptu_region") || ""; }catch(e){}
 if(!SITE_REGIONS.some(r => r.key === siteRegion)) siteRegion = "";
@@ -56935,7 +57124,19 @@ function visibleWildMonTokens(){
 }
 const TRAINER_TOKEN = (t)=>el("img",{class:"sprite s-sm",src:avatarUrl(t)||TRAINER_PLACEHOLDER,alt:"trainer",loading:"lazy"});
 /* a linked Pokémon's token uses the picture uploaded on its sheet, falling back to the dex artwork */
-function pokeTokenSprite(mon){
+/* Family Unit: a Maushold's two tokens are two different halves of the family, each drawn with its own
+   picture (assets/species/maushold-1.webp = the first token, maushold-2.webp = the twin). Only when no
+   picture was uploaded for it and it is the plain, non-shiny Maushold; anything else keeps the dex art. */
+function familyHalfSprite(mon, token){
+  if(!token || !mon || mon.shiny || !hasFamilyUnit(mon)) return null;
+  const look = monLookName(mon, getSpecies(mon.species));      // "Maushold [Family of Three]" for the cosmetic form
+  if(monImage(mon) || !/^Maushold(?:\s*\[|$)/.test(look)) return null;
+  const img = el("img",{class:"sprite s-sm",src:`assets/species/maushold-${token.twinOf ? 2 : 1}.webp`,alt:mon.nickname||"Maushold",loading:"eager"});
+  attachArtFallback(img, speciesArtChain(look, false));
+  return img;
+}
+function pokeTokenSprite(mon, token){
+  const half = familyHalfSprite(mon, token); if(half) return half;
   const own = monImage(mon);   // monImage, not mon.image: a Mega has its own picture while it's Mega'd
   // eager: a map token's transformed (pan/zoom) container confuses lazy-loading's viewport check
   // and can leave the image unloaded until a later pan — the flicker this line fixes.
@@ -57220,7 +57421,7 @@ function tokenHp(token){
     // a plate reading "Zoroark" next to a Growlithe gives the whole thing away
     const encFace = illusionWorn(L.obj);
     return { cur, max, editable:cloud.isGM, name:(encFace ? encFace.label : encMonName(L.obj))+swarmTag,   // only the GM edits enemies
-             sprite:pokeTokenSprite(L.obj), unlinked:false, obj:L.obj, kind:"enc" }; }
+             sprite:pokeTokenSprite(L.obj, token), unlinked:false, obj:L.obj, kind:"enc" }; }
   if(L.kind==="enctrainer"){ const max=Math.max(1,trainerDerived(L.obj).hp); let cur=L.obj.currentHP; if(cur==null)cur=max;
     return { cur, max, editable:cloud.isGM, name:L.obj.name||"Trainer",
              sprite:TRAINER_TOKEN(L.obj), unlinked:false, obj:L.obj, kind:"enctrainer" }; }
@@ -57233,7 +57434,7 @@ function tokenHp(token){
   const disguise = illusionWorn(L.obj);
   return { cur, max, editable:canEditPlayerHP(L.row),
            name: disguise ? disguise.label : (L.obj.nickname||sp?.name||L.obj.species||"Pokémon"),
-           sprite:pokeTokenSprite(L.obj), unlinked:false, row:L.row, obj:L.obj, kind:"pokemon" };
+           sprite:pokeTokenSprite(L.obj, token), unlinked:false, row:L.row, obj:L.obj, kind:"pokemon" };
 }
 /* players may only see HP for PC trainers/Pokémon; the GM sees everything (incl. enemies & standalone tokens) */
 function tokenHpVisible(info){
@@ -57605,6 +57806,18 @@ function applyTurnStartDots(owner){
   if(gone.size) owner.buffs = owner.buffs.filter(b => !gone.has(b.id));
   return lines.length ? `${ownerLabel(owner)}: ${lines.join(", ")}` : null;
 }
+/* Sandstorm / Hail (and the Ability ticks that ride on a Weather: Ice Body, Rain Dish, Solar Power…): the
+   "start of its turn" ticks from weatherTickReport land on their own as the creature's turn begins. The
+   "end of turn" ones (Dry Skin) are still left to the weather panel's buttons. Pokémon only, once per round. */
+function applyTurnStartWeather(owner){
+  if(!owner || isTrainerOwner(owner) || hasStatus(owner, "knockedOut") || hasStatus(owner, "dead")) return null;
+  let rep = []; try{ rep = weatherTickReport(owner).filter(r => r.when === "start"); }catch(e){ return null; }
+  const net = rep.reduce((n, r) => n + r.delta, 0);
+  if(!net) return null;
+  const d = ownerHPChange(owner, net);
+  const why = rep.map(r => r.label.replace(/ — (loses|gains).*$/, "")).join(", ");
+  return `${ownerLabel(owner)} ${net > 0 ? "+" : "−"}${Math.abs(d) || Math.abs(net)} HP (${why})`;
+}
 function advanceInitiative(map, meta, dir, opts){
   opts = opts || {};
   const list = initiativeList(map); if(!list.length) return;
@@ -57681,7 +57894,7 @@ function advanceInitiative(map, meta, dir, opts){
     });
   }
   // Leftovers & co. pay out as the new combatant's turn begins
-  const regenLines = [], dotLines = [];
+  const regenLines = [], dotLines = [], weatherLines = [];
   if(dir>0 && !opts.noStart){
     const start = list[idx];
     const L = (start && start.act===0 && start.token.link) ? tokenLinked(start.token) : null;
@@ -57690,6 +57903,9 @@ function advanceInitiative(map, meta, dir, opts){
     // Bane / Bleed!: their per-turn Tick bites as the creature's own turn begins
     const dl = (L && L.obj && !L.missing) ? applyTurnStartDots(L.obj) : null;
     if(dl){ dotLines.push(dl); commitTokenSource(start.token); }
+    // Sandstorm / Hail & co.: the weather's start-of-turn Tick
+    const wl = (L && L.obj && !L.missing && (L.kind === "pokemon" || L.kind === "enc")) ? applyTurnStartWeather(L.obj) : null;
+    if(wl){ weatherLines.push(wl); commitTokenSource(start.token); }
   }
   // Trick-or-Treat's 5 turns / Roost's "until the start of its next turn"
   const endId = opts.noEnd ? null : endingId, startId = opts.noStart ? null : initEntryToken(meta.initTurnId);
@@ -57714,6 +57930,7 @@ function advanceInitiative(map, meta, dir, opts){
   if(skipLine) toast(skipLine);
   if(regenLines.length) toast(`\u{1F34E} ${regenLines.join(" · ")}`);
   if(dotLines.length) toast(`\u{1FA78} ${dotLines.join(" · ")}`);
+  if(weatherLines.length) toast(`\u{1F326} ${weatherLines.join(" · ")}`);
   if(wrapped){ mapTokensSave(); toast(`↺ Round ${meta.initRound} — movement reset`); }
 }
 /* GM taps a name in the initiative list to jump straight to their turn — a manual correction like
@@ -58395,7 +58612,8 @@ function mapTravelAdvance(map, tp, d){
   let fired = false, guard = 0;
   while(tp.dist >= tp.step && guard++ < 200){
     tp.dist -= tp.step; tp.checks++;
-    if(Math.random()*100 < tp.chance) fired = true;
+    if(typeof travelCheck==="function"){ if(travelCheck(map, tp)) fired = true; }       // travel.js: roll the area's die (1 prize · 9+ combat · max hard)
+    else if(Math.random()*100 < tp.chance) fired = true;
   }
   mapTravelSaveStore();
   if(fired) mapTravelFireCheck(map, tp);
@@ -58419,6 +58637,7 @@ function mapTravelSample(map, meta){
 }
 /* a check came up: either auto-roll the encounter or just flag the GM to roll it by hand */
 function mapTravelFireCheck(map, tp){
+  if(typeof travelResolve==="function"){ travelResolve(map, tp); return; }   // travel.js
   if(tp.auto){
     setTimeout(()=>mapTravelAutoRoll(map, tp), 0);          // defer: placeEncounterAround re-renders
   } else {
@@ -58488,10 +58707,11 @@ function openMapTravel(map){
     el("div",{class:"inline",style:"gap:10px;flex-wrap:wrap;margin-bottom:12px"}, onBtn),
     el("div",{class:"inline",style:"gap:16px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px"},
       el("label",{class:"field",style:"max-width:170px"}, el("span",{},"Check every (squares)"), step),
-      el("label",{class:"field",style:"max-width:170px"}, el("span",{},"Encounter chance (%)"), chance)),
+      el("label",{class:"field",style:"max-width:170px" + (typeof travelCheck==="function" ? ";display:none" : "")}, el("span",{},"Encounter chance (%)"), chance)),
     el("label",{class:"inline",style:"gap:8px;cursor:pointer;margin:4px 0 2px"}, auto,
       el("span",{class:"small"},"Auto-roll & drop a hidden encounter when a check fires (otherwise just alert me)")),
     meter,
+    (typeof travelPacerNodes==="function" ? travelPacerNodes(map, tp, ()=>{ refresh(); renderMap(); }) : null),
     el("div",{class:"inline",style:"gap:10px;flex-wrap:wrap;align-items:flex-end"},
       el("label",{class:"field",style:"max-width:150px"}, el("span",{},"Advance travel by"), bump), addBtn,
       el("button",{class:"btn-secondary",onclick:()=>{ tp.dist = 0; tp.total = 0; tp.checks = 0; tp.ready = false; tp.last = null; mapTravelSaveStore(); refresh(); renderMap(); }}, "↺ Reset odometer"),
@@ -58545,7 +58765,9 @@ function openMapWild(map){
   det.append(el("summary",{}, el("span",{class:"small"}, `Every table (${areas.length})` + (groups.length > 1 ? ` \u2014 rolls round ${groups[0].names.join(", ") || "the view"}` : ""))));
   areas.forEach(a => det.append(row(a, groups[0])));
   body.append(det);
-  modal({ title:"\u{1F3B2} Wild encounter", bodyNode:body, footNodes:[el("button",{class:"btn-secondary",onclick:closeModal},"Close")] });
+  modal({ title:"\u{1F3B2} Wild encounter", bodyNode:body, footNodes:[
+    (typeof openAreaTable==="function" ? el("button",{class:"btn-secondary",onclick:()=>{ closeModal(); openAreaTable(map, null, "party"); }},"\u{1F4D6} Area table") : null),
+    el("button",{class:"btn-secondary",onclick:closeModal},"Close")] });
 }
 /* the cell at the centre of what the viewer is currently looking at (for placing new tokens there) */
 function mapViewCenterCell(map, size){
@@ -61061,7 +61283,8 @@ function doorMultFor(t, type){
   if(doorResist(t, type) === "immune") return 0;
   return typeMultAgainst(type, tokenDefTypes(t), doorResistStep(t, type));
 }
-function doorSprite(t){ if(t && t.prop === "portal" && !t.doorImg) return portalSprite(t); return el("img",{class:"sprite s-sm",src:doorImgSrc(t),draggable:false,alt:t.label||"Door"}); }
+function doorSprite(t){ if(t && t.prop === "portal" && !t.doorImg) return portalSprite(t); return el("img",{class:"sprite s-sm",src:doorImgSrc(t),draggable:false,alt:t.label||"Door",
+  ...(t && t.prop === "present" && t.claimed ? { style:"filter:grayscale(1);opacity:.55" } : {})}); }   // a claimed \u{1F381} greys out
 /* Wall segments for every closed, intact door on the map.
    Movement: a box hugging the door's own squares (inset a hair, so a diagonal step past its corner
    is not mistaken for walking into it) — you can't step into a shut doorway or through it.
@@ -61541,6 +61764,7 @@ function openPortalMenu(token, map){
 /* Tap a prop. Everyone sees what it is; the GM can pull it (remove it from the board on the spot)
    or hide it from the players. A set (propGroup) says how many of it are still standing here. */
 function openPropMenu(token, map){
+  if(token.prop === "present" && typeof openPresentMenu === "function") return openPresentMenu(token, map);   // \u{1F384} christmas.js
   const gm = cloud.isGM;
   const kin = token.propGroup ? mapTokensFor(map.id).filter(t => isPropToken(t) && t.propGroup === token.propGroup) : [];
   const body = el("div",{},
@@ -62392,6 +62616,8 @@ function mapTokenNode(token, map, originX=0, originY=0){
   // the GM's reminder of which shut doors are locked (players find out by trying the handle)
   if(isDoor && cloud.isGM && token.locked && doorBlocks(token) && detail>=1)
     node.append(el("div",{class:"tk-doorlock",title:"Locked"},"\u{1F512}"));
+  if(isDoor && token.prop === "present" && token.claimed && detail>=1)          // \u{1F381} opened, for everyone to see
+    node.append(el("div",{class:"tk-doorlock",title:"Already claimed"},"\u2705"));
   paintDeadMark(node, token, boxPx);        // Dead: blacked-out token + skull (see .map-token.dead)
   return node;
 }
@@ -66642,12 +66868,12 @@ function weatherPanel(map){
   });
   if(rows.length){
     body.append(el("div",{class:"small muted",style:"font-weight:700;margin:10px 0 4px"},
-      "Per-turn HP — not applied automatically; tap a value when that creature's turn comes up"));
+      "Per-turn HP — start-of-turn ticks (Sandstorm, Hail…) are applied automatically when the creature's turn begins on the ▶ initiative; end-of-turn ones are tap-to-apply"));
     rows.forEach(r=>{
-      const net = r.rep.reduce((s,x)=>s+x.delta, 0);
+      const net = r.rep.filter(x=>x.when!=="start").reduce((s,x)=>s+x.delta, 0);   // start-of-turn ticks apply themselves
       const line = el("div",{class:"inline",style:"gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px"});
       line.append(el("span",{class:"small"}, `${r.name} — `,
-        el("span",{class:"muted"}, r.rep.map(x=>`${x.label} (${x.delta>0?"+":""}${x.delta} HP, ${x.when} of turn)`).join(" · "))));
+        el("span",{class:"muted"}, r.rep.map(x=>`${x.label} (${x.delta>0?"+":""}${x.delta} HP, ${x.when} of turn${x.when==="start"?" · auto":""})`).join(" · "))));
       if(net && tokenHp(r.token).editable)
         line.append(el("button",{class:"btn-secondary",style:"padding:3px 9px",
           title:`apply ${net>0?"+":""}${net} HP to ${r.name}`,
@@ -66902,6 +67128,7 @@ function renderMap(){
         el("button",{class:"btn-primary",onclick:()=>openAddToken(map)},"＋ Add token"),
         el("button",{class:"btn-secondary",onclick:()=>openMapWild(map),
           title:"Roll a wild encounter from an area table and place it round the party in one go"},"\u{1F3B2} Wild"),
+        ...((typeof regionMapButtons === "function") ? regionMapButtons(map) : []),   // \u{1F384} christmas.js
         el("button",{class:"btn-secondary"+(map.fogOn?" on":""),onclick:()=>toggleFog(map),
           title:"Auto-reveals around player tokens; explored areas stay revealed"}, map.fogOn?"🌫 Fog on":"🌫 Fog off"),
         el("button",{class:"btn-secondary"+(map.night?" on":""),onclick:()=>toggleNight(map),
@@ -66975,6 +67202,7 @@ function renderMap(){
       moreGroup("Scene",
         el("button",{class:"btn-secondary",onclick:()=>addMapImage(map)},"＋ Add image"),
         mapTravelSceneBtn(map),
+        (typeof travelTableBtn==="function" ? travelTableBtn(map) : null),
         mapImgEdit ? null : imgEditBtn,
         el("button",{class:"btn-secondary"+(map.gridOn?" on":""),onclick:()=>toggleGrid(map)}, map.gridOn?"▦ Grid on":"▦ Grid off"),
         el("label",{class:"field",style:"max-width:120px"}, el("span",{},"Cell px"), gs));

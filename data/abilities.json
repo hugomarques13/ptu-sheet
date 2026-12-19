@@ -5598,5 +5598,21 @@
   "trigger": "The user is hit by a Damaging Move.",
   "target": null,
   "keywords": null
+ },
+ {
+  "name": "Fulminate",
+  "frequency": "At-Will - Free Action",
+  "effect": "If the user attacks with a Fire-Type Move, it may make that Move Electric-Type instead.",
+  "trigger": null,
+  "target": null,
+  "keywords": null
+ },
+ {
+  "name": "Magic Voice",
+  "frequency": "At-Will - Free Action",
+  "effect": "If the user attacks with a Move with the Sonic keyword, it may make that Move Fairy-Type instead.",
+  "trigger": null,
+  "target": null,
+  "keywords": null
  }
 ]

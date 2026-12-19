@@ -5020,7 +5020,7 @@
   "habitat": "Grassland, Mountain",
   "height": "6' 3\" / 1.9m (Large)",
   "order": 18,
-  "megaEvolution": "Type: Fire / Fairy Ability: Pixilate Stats: +3 Atk, +2 Def, +2 Sp. Atk, +1 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Fire / Fairy Ability: Pixilate Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Arceus",
@@ -20329,7 +20329,7 @@
   "habitat": "Desert",
   "height": "4' 3\" / 1.3m (Medium)",
   "order": 74,
-  "megaEvolution": "Type: Grass / Dark Ability: Scarecrow Gaze Stats: +1 Atk, +2 Def, +2 Sp. Atk, +3 Sp. Def, +3 Speed"
+  "megaEvolution": "Type: Grass / Dark Ability: Scarecrow Gaze Stats: +2 Atk, +2 Def, +2 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Camerupt",
@@ -57087,7 +57087,7 @@
   "habitat": "Desert, Mountain",
   "height": "6' 7\" / 2m (Large)",
   "order": 211,
-  "megaEvolution": "Type: Ground / Dragon Ability: Desert Spirit Stats: +2 Atk, +1 Def, +2 Sp. Atk, +3 Sp. Def, +3 Speed"
+  "megaEvolution": "Type: Ground / Dragon Ability: Desert Spirit Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Foongus",
@@ -76932,7 +76932,7 @@
   "habitat": "Cave, Desert",
   "height": "6' 7\" / 2m (Large)",
   "order": 284,
-  "megaEvolution": "Type: Ground Ability: Dune Sovereign Stats: +2 Atk, +4 Def, +1 Sp. Atk, +3 Sp. Def"
+  "megaEvolution": "Type: Ground Ability: Dune Sovereign Stats: +2 Atk, +2 Def, +2 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Hitmonchan",
@@ -90297,7 +90297,7 @@
   "habitat": "Beach, Desert",
   "height": "4' 11\" / 1.5m (Medium)",
   "order": 333,
-  "megaEvolution": "Type: Ground / Dark Ability: Death Roll Stats: +4 Atk, +3 Def, +1 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Ground / Dark Ability: Death Roll Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Kyogre",
@@ -101233,7 +101233,7 @@
   "habitat": "Mountain",
   "height": "5' 3\" / 1.6m (Medium)",
   "order": 373,
-  "megaEvolution": "Type: Fighting / Psychic Ability: Mentalize Stats: +4 Atk, +2 Def, +2 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Fighting / Psychic Ability: Mentalize Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Machoke",
@@ -107559,7 +107559,7 @@
   "habitat": "Cave, Mountain, Urban",
   "height": "3' 3\" / 1m (Medium)",
   "order": 396,
-  "megaEvolution": "Type: Ground / Ghost Ability: Ancestral Connection Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Ground / Ghost Ability: Ancestral Connection Stats: +4 Atk, +2 Def, +2 Sp. Atk, +1 Sp. Def, +1 Speed"
  },
  {
   "name": "Marshtomp",
@@ -109562,7 +109562,7 @@
    ]
   },
   "order": 403,
-  "megaEvolution": "Type: Normal / Psychic Ability: Mesmerizer Stats: +2 Def, +3 Sp. Atk, +3 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Normal / Psychic Ability: Mesmerizer Stats: +1 Atk, +2 Def, +2 Sp. Atk, +3 Sp. Def, +2 Speed"
  },
  {
   "name": "Meloetta Pirouette",
@@ -109844,7 +109844,7 @@
    ]
   },
   "order": 404,
-  "megaEvolution": "Type: Normal / Fighting Ability: Perfect Dance Stats: +2 Atk, +3 Def, +2 Sp. Def, +3 Speed"
+  "megaEvolution": "Type: Normal / Fighting Ability: Perfect Dance Stats: +2 Atk, +2 Def, +2 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Meowstic",
@@ -114815,7 +114815,8 @@
   "diet": "Nullivore",
   "habitat": "Cave, Forest",
   "height": "2' 11\" / 0.9m (Small)",
-  "order": 422
+  "order": 422,
+  "megaEvolution": "Type: Ghost / Fairy Ability: Magic Voice Stats: +1 Atk, +3 Def, +3 Sp. Atk, +1 Sp. Def, +2 Speed"
  },
  {
   "name": "Moltres",
@@ -121276,7 +121277,8 @@
   "diet": "Omnivore",
   "habitat": "Cave",
   "height": "4' 11\" / 1.5m (Large)",
-  "order": 445
+  "order": 445,
+  "megaEvolution": "Type: Flying / Dragon Ability: Umbral Resonance Stats: +1 Atk, +2 Def, +3 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Nosepass",
@@ -184452,7 +184454,8 @@
   "diet": "Carnivore",
   "habitat": "Cave, Mountain",
   "height": "5' 7\" / 1.7m (Medium)",
-  "order": 678
+  "order": 678,
+  "megaEvolution": "Type: Fire / Electric Ability: Fulminate Stats: +2 Def, +3 Sp. Atk, +2 Sp. Def, +3 Speed"
  },
  {
   "name": "Tyranitar",
@@ -206131,7 +206134,7 @@
   "habitat": "Mountain, Tundra",
   "height": "3' 7\" / 1.1m (Medium)",
   "order": 766,
-  "megaEvolution": "Type: Ice / Fairy Ability: Aurora Borealis Stats: +1 Atk, +3 Def, +2 Sp. Atk, +2 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Ice / Fairy Ability: Aurora Borealis Stats: +1 Atk, +2 Def, +4 Sp. Atk, +1 Sp. Def, +2 Speed"
  },
  {
   "name": "Diglett Alolan",
@@ -209222,7 +209225,7 @@
   "habitat": "Cave, Mountain, Urban",
   "height": "3' 3\" / 1m (Medium)",
   "order": 777,
-  "megaEvolution": "Type: Ground / Ghost Ability: Ancestral Connection Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Ground / Ghost Ability: Ancestral Connection Stats: +4 Atk, +2 Def, +2 Sp. Atk, +1 Sp. Def, +1 Speed"
  },
  {
   "name": "Rowlet",
@@ -248923,7 +248926,8 @@
   "diet": "Omnivore",
   "habitat": "Forest",
   "height": "1' 0\" / 0.3m (Small)",
-  "order": 939
+  "order": 939,
+  "megaEvolution": "Type: Electric / Dark Ability: Insatiable Stats: +3 Atk, +2 Def, +2 Sp. Atk, +1 Sp. Def, +2 Speed"
  },
  {
   "name": "Cufant",
@@ -262054,7 +262058,7 @@
  {
   "name": "Typhlosion Hisuian",
   "baseStats": {
-   "hp": 7,
+   "hp": 8,
    "atk": 8,
    "def": 8,
    "spatk": 12,
@@ -262266,7 +262270,8 @@
   "diet": "Carnivore",
   "habitat": "Mountain, Wetland",
   "height": "5' 3\" / 1.6m (Medium)",
-  "order": 995
+  "order": 995,
+  "megaEvolution": "Type: Fire / Electric Ability: Fulminate Stats: +2 Def, +3 Sp. Atk, +2 Sp. Def, +3 Speed"
  },
  {
   "name": "Samurott Hisuian",
@@ -262945,7 +262950,7 @@
   "habitat": "Grassland, Mountain",
   "height": "6' 7\" / 2m (Large)",
   "order": 998,
-  "megaEvolution": "Type: Fire / Fairy Ability: Pixilate Stats: +3 Atk, +2 Def, +2 Sp. Atk, +1 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Fire / Fairy Ability: Pixilate Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Voltorb Hisuian",
@@ -278806,7 +278811,8 @@
   "diet": "Omnivore",
   "habitat": "Forest, Grassland, Urban",
   "height": "1'0\" / 0.3m",
-  "order": 1091
+  "order": 1091,
+  "megaEvolution": "Type: Normal / Ghost Ability: Spectriate Stats: +4 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +1 Speed"
  },
  {
   "name": "Fidough",
@@ -281908,7 +281914,7 @@
   "habitat": "Forest, Desert, Mountain",
   "height": "5'3\" / 1.6m",
   "order": 1103,
-  "megaEvolution": "Type: Fire / Ghost Ability: Galloping Slash Stats: +4 Atk, +1 Def, +2 Sp. Atk, +1 Sp. Def, +2 Speed"
+  "megaEvolution": "Type: Fire / Ghost Ability: Galloping Slash Stats: +3 Atk, +2 Def, +1 Sp. Atk, +2 Sp. Def, +2 Speed"
  },
  {
   "name": "Tadbulb",
@@ -287471,7 +287477,8 @@
   "diet": "Omnivore",
   "habitat": "Grassland, Urban",
   "height": "2'4\" / 0.7m",
-  "order": 1125
+  "order": 1125,
+  "megaEvolution": "Type: Fairy / Steel Ability: Levitate Stats: +4 Atk, +3 Def, +1 Sp. Def, +2 Speed"
  },
  {
   "name": "Wiglett",
@@ -328443,8 +328450,8 @@
    "hp": 10,
    "atk": 14,
    "def": 10,
-   "spatk": 12,
-   "spdef": 9,
+   "spatk": 11,
+   "spdef": 10,
    "spd": 12
   },
   "types": [
@@ -328567,9 +328574,9 @@
   "name": "Mega Machamp",
   "baseStats": {
    "hp": 9,
-   "atk": 17,
+   "atk": 16,
    "def": 10,
-   "spatk": 7,
+   "spatk": 8,
    "spdef": 11,
    "spd": 8
   },
@@ -328689,11 +328696,11 @@
   "name": "Mega Marowak",
   "baseStats": {
    "hp": 6,
-   "atk": 11,
+   "atk": 12,
    "def": 13,
-   "spatk": 6,
-   "spdef": 10,
-   "spd": 7
+   "spatk": 7,
+   "spdef": 9,
+   "spd": 6
   },
   "types": [
    "Ground",
@@ -328816,9 +328823,9 @@
   "baseStats": {
    "hp": 7,
    "atk": 8,
-   "def": 11,
-   "spatk": 10,
-   "spdef": 12,
+   "def": 10,
+   "spatk": 12,
+   "spdef": 11,
    "spd": 13
   },
   "types": [
@@ -328941,10 +328948,10 @@
   "name": "Mega Ceruledge",
   "baseStats": {
    "hp": 8,
-   "atk": 17,
-   "def": 9,
-   "spatk": 8,
-   "spdef": 11,
+   "atk": 16,
+   "def": 10,
+   "spatk": 7,
+   "spdef": 12,
    "spd": 11
   },
   "types": [
@@ -329023,9 +329030,9 @@
   "name": "Mega Meloetta Aria",
   "baseStats": {
    "hp": 10,
-   "atk": 8,
+   "atk": 9,
    "def": 10,
-   "spatk": 16,
+   "spatk": 15,
    "spdef": 16,
    "spd": 11
   },
@@ -329140,10 +329147,10 @@
   "baseStats": {
    "hp": 10,
    "atk": 15,
-   "def": 12,
-   "spatk": 8,
+   "def": 11,
+   "spatk": 10,
    "spdef": 10,
-   "spd": 16
+   "spd": 15
   },
   "types": [
    "Normal",
@@ -330328,11 +330335,11 @@
   "name": "Mega Cacturne",
   "baseStats": {
    "hp": 7,
-   "atk": 13,
+   "atk": 14,
    "def": 8,
    "spatk": 14,
-   "spdef": 9,
-   "spd": 9
+   "spdef": 8,
+   "spd": 8
   },
   "types": [
    "Grass",
@@ -330454,11 +330461,11 @@
   "name": "Mega Flygon",
   "baseStats": {
    "hp": 8,
-   "atk": 12,
-   "def": 9,
-   "spatk": 10,
-   "spdef": 11,
-   "spd": 13
+   "atk": 13,
+   "def": 10,
+   "spatk": 9,
+   "spdef": 10,
+   "spd": 12
   },
   "types": [
    "Ground",
@@ -330578,10 +330585,10 @@
   "name": "Mega Krookodile",
   "baseStats": {
    "hp": 10,
-   "atk": 16,
-   "def": 10,
-   "spatk": 7,
-   "spdef": 8,
+   "atk": 15,
+   "def": 9,
+   "spatk": 8,
+   "spdef": 9,
    "spd": 11
   },
   "types": [
@@ -330705,10 +330712,10 @@
   "baseStats": {
    "hp": 10,
    "atk": 13,
-   "def": 16,
-   "spatk": 8,
-   "spdef": 10,
-   "spd": 5
+   "def": 14,
+   "spatk": 9,
+   "spdef": 9,
+   "spd": 7
   },
   "types": [
    "Ground",
@@ -330822,6 +330829,1141 @@
   "habitat": "Cave, Desert",
   "height": "6' 7\" / 2m (Large)",
   "order": 16114,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Tinkaton",
+  "baseStats": {
+   "hp": 9,
+   "atk": 12,
+   "def": 11,
+   "spatk": 7,
+   "spdef": 12,
+   "spd": 11
+  },
+  "types": [
+   "Fairy",
+   "Steel"
+  ],
+  "capabilities": {
+   "overland": 6,
+   "sky": 0,
+   "swim": 3,
+   "levitate": 4,
+   "burrow": 0,
+   "highJump": 1,
+   "longJump": 2,
+   "power": 9,
+   "naturewalk": [],
+   "other": [
+    "Reach",
+    "Scavenger",
+    "Tinker",
+    "Wielder"
+   ]
+  },
+  "size": "Small",
+  "weightClass": 6,
+  "eggGroups": [
+   "Fairy"
+  ],
+  "skills": {
+   "athletics": {
+    "dice": 5,
+    "mod": "+3"
+   },
+   "acrobatics": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 5,
+    "mod": "+2"
+   },
+   "stealth": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 3,
+    "mod": "+2"
+   },
+   "focus": {
+    "dice": 5,
+    "mod": "+2"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "gender": "00.0% Male 100.0% Female",
+  "diet": "Omnivore",
+  "habitat": "Grassland, Urban",
+  "height": "2'4\" / 0.7m",
+  "order": 16115,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Typhlosion",
+  "baseStats": {
+   "hp": 8,
+   "atk": 8,
+   "def": 10,
+   "spatk": 14,
+   "spdef": 11,
+   "spd": 13
+  },
+  "types": [
+   "Fire",
+   "Electric"
+  ],
+  "capabilities": {
+   "overland": 9,
+   "sky": 0,
+   "swim": 5,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 2,
+   "longJump": 2,
+   "power": 6,
+   "naturewalk": [
+    "Grassland"
+   ],
+   "other": [
+    "Firestarter",
+    "Heater",
+    "Glow",
+    "Zapper"
+   ]
+  },
+  "size": "Medium",
+  "weightClass": 4,
+  "eggGroups": [
+   "Field"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 3,
+    "mod": "+0"
+   },
+   "athletics": {
+    "dice": 5,
+    "mod": "+2"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 4,
+    "mod": "+1"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 4,
+    "mod": "+3"
+   },
+   "stealth": {
+    "dice": 4,
+    "mod": "+3"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "gender": "87.5% M / 12.5% F",
+  "diet": "Carnivore",
+  "habitat": "Cave, Mountain",
+  "height": "5' 7\" / 1.7m (Medium)",
+  "order": 16116,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Mismagius",
+  "baseStats": {
+   "hp": 6,
+   "atk": 7,
+   "def": 9,
+   "spatk": 14,
+   "spdef": 12,
+   "spd": 13
+  },
+  "types": [
+   "Ghost",
+   "Fairy"
+  ],
+  "capabilities": {
+   "overland": 1,
+   "sky": 0,
+   "swim": 3,
+   "levitate": 4,
+   "burrow": 0,
+   "highJump": 1,
+   "longJump": 1,
+   "power": 3,
+   "naturewalk": [],
+   "other": [
+    "Darkvision",
+    "Dead Silent",
+    "Invisibility",
+    "Phasing"
+   ]
+  },
+  "size": "Small",
+  "weightClass": 1,
+  "eggGroups": [
+   "Indeterminate"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "athletics": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 3,
+    "mod": "+2"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 3,
+    "mod": "+0"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 2,
+    "mod": "+3"
+   },
+   "stealth": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "evolution": [
+   {
+    "stage": 1,
+    "name": "Misdreavus",
+    "min": null
+   },
+   {
+    "stage": 2,
+    "name": "Mismagius Dusk Stone",
+    "min": 20
+   }
+  ],
+  "moves": {
+   "levelup": [],
+   "tmhm": [],
+   "egg": [],
+   "tutor": []
+  },
+  "gender": "50% M / 50% F",
+  "diet": "Nullivore",
+  "habitat": "Cave, Forest",
+  "height": "2' 11\" / 0.9m (Small)",
+  "order": 16117,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Noivern",
+  "baseStats": {
+   "hp": 9,
+   "atk": 8,
+   "def": 10,
+   "spatk": 13,
+   "spdef": 10,
+   "spd": 14
+  },
+  "types": [
+   "Flying",
+   "Dragon"
+  ],
+  "capabilities": {
+   "overland": 4,
+   "sky": 8,
+   "swim": 3,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 2,
+   "longJump": 2,
+   "power": 7,
+   "naturewalk": [],
+   "other": [
+    "Darkvision",
+    "Mountable 1"
+   ]
+  },
+  "size": "Huge",
+  "weightClass": 5,
+  "eggGroups": [
+   "Flying"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 6,
+    "mod": "+2"
+   },
+   "athletics": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 3,
+    "mod": "+0"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "stealth": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "evolution": [
+   {
+    "stage": 1,
+    "name": "Noibat",
+    "min": null
+   },
+   {
+    "stage": 2,
+    "name": "Noivern",
+    "min": 35
+   }
+  ],
+  "moves": {
+   "levelup": [
+    {
+     "level": 1,
+     "name": "Scratch",
+     "type": "Normal"
+    },
+    {
+     "level": 1,
+     "name": "Supersonic",
+     "type": "Normal"
+    },
+    {
+     "level": 1,
+     "name": "Tackle",
+     "type": "Normal"
+    },
+    {
+     "level": 5,
+     "name": "Leech Life",
+     "type": "Bug"
+    },
+    {
+     "level": 11,
+     "name": "Gust",
+     "type": "Flying"
+    },
+    {
+     "level": 13,
+     "name": "Bite",
+     "type": "Dark"
+    },
+    {
+     "level": 16,
+     "name": "Wing Attack",
+     "type": "Flying"
+    },
+    {
+     "level": 18,
+     "name": "Agility",
+     "type": "Psychic"
+    },
+    {
+     "level": 23,
+     "name": "Air Cutter",
+     "type": "Flying"
+    },
+    {
+     "level": 27,
+     "name": "Roost",
+     "type": "Flying"
+    },
+    {
+     "level": 31,
+     "name": "Razor Wind",
+     "type": "Normal"
+    },
+    {
+     "level": 35,
+     "name": "Tailwind",
+     "type": "Flying"
+    },
+    {
+     "level": 40,
+     "name": "Whirlwind",
+     "type": "Normal"
+    },
+    {
+     "level": 43,
+     "name": "Super Fang",
+     "type": "Normal"
+    },
+    {
+     "level": 53,
+     "name": "Air Slash",
+     "type": "Flying"
+    },
+    {
+     "level": 62,
+     "name": "Hurricane",
+     "type": "Flying"
+    },
+    {
+     "level": 70,
+     "name": "Dragon Pulse",
+     "type": "Dragon"
+    },
+    {
+     "level": 75,
+     "name": "Boomburst",
+     "type": "Normal"
+    }
+   ],
+   "tmhm": [
+    "A1 Cut",
+    "A2 Fly",
+    "01 Hone Claws",
+    "02 Dragon Claw",
+    "06 Toxic",
+    "10 Hidden Power",
+    "11 Sunny Day",
+    "12 Taunt",
+    "15 Hyper Beam",
+    "17 Protect",
+    "19 Roost",
+    "21 Frustration",
+    "22 Solar Beam",
+    "27 Return",
+    "29 Psychic",
+    "30 Shadow Ball",
+    "31 Brick Break",
+    "32 Double Team",
+    "35 Flamethrower",
+    "40 Aerial Ace",
+    "41 Torment",
+    "42 Facade",
+    "44 Rest",
+    "45 Attract",
+    "46 Thief",
+    "48 Round",
+    "49 Echoed Voice",
+    "51 Steel Wing",
+    "52 Focus Blast",
+    "62 Acrobatics",
+    "65 Shad ow Claw",
+    "81 X-Scissor",
+    "85 Dream Eater",
+    "87 Swagger",
+    "88 Sleep Talk",
+    "89 U-Turn",
+    "90 Substitute",
+    "93 Wild Charge",
+    "97 Dark Pulse",
+    "100 Confide"
+   ],
+   "egg": [],
+   "tutor": [
+    "Boomburst (N)",
+    "Draco Meteor",
+    "Dragon Pulse (N)",
+    "Heat Wave",
+    "Hurricane (N)",
+    "Hyper Voice",
+    "Iron Tail",
+    "Moonlight (N)",
+    "Outrage",
+    "Sky Attack",
+    "Snatch",
+    "Snore",
+    "Super Fang",
+    "Tailwind",
+    "Uproar",
+    "Water Pulse"
+   ]
+  },
+  "gender": "50% M / 50% F",
+  "diet": "Omnivore",
+  "habitat": "Cave",
+  "height": "9' 02\" / 2.8m (Huge)",
+  "order": 16118,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Maushold",
+  "baseStats": {
+   "hp": 7,
+   "atk": 12,
+   "def": 9,
+   "spatk": 8,
+   "spdef": 10,
+   "spd": 12
+  },
+  "types": [
+   "Normal",
+   "Ghost"
+  ],
+  "capabilities": {
+   "overland": 6,
+   "sky": 0,
+   "swim": 3,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 1,
+   "longJump": 1,
+   "power": 4,
+   "naturewalk": [
+    "Grassland",
+    "Urban"
+   ],
+   "other": [
+    "Mindlock"
+   ]
+  },
+  "size": "Medium",
+  "weightClass": 2,
+  "eggGroups": [
+   "Field",
+   "Fairy"
+  ],
+  "skills": {
+   "athletics": {
+    "dice": 2,
+    "mod": "+2"
+   },
+   "acrobatics": {
+    "dice": 3,
+    "mod": "+2"
+   },
+   "combat": {
+    "dice": 3,
+    "mod": "+2"
+   },
+   "stealth": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "focus": {
+    "dice": 3,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "evolution": [
+   {
+    "stage": 1,
+    "name": "Tandemaus",
+    "min": null
+   },
+   {
+    "stage": 2,
+    "name": "Maushold",
+    "min": 25
+   }
+  ],
+  "moves": {
+   "levelup": [
+    {
+     "level": 0,
+     "name": "Tidy Up",
+     "type": "Normal"
+    },
+    {
+     "level": 1,
+     "name": "Pound",
+     "type": "Normal"
+    },
+    {
+     "level": 1,
+     "name": "Baby-doll Eyes",
+     "type": "Fairy"
+    },
+    {
+     "level": 3,
+     "name": "Sugar Rush",
+     "type": "Fairy"
+    },
+    {
+     "level": 5,
+     "name": "Echoed Voice",
+     "type": "Normal"
+    },
+    {
+     "level": 8,
+     "name": "Charm",
+     "type": "Fairy"
+    },
+    {
+     "level": 11,
+     "name": "Cut",
+     "type": "Normal"
+    },
+    {
+     "level": 14,
+     "name": "Feint Attack",
+     "type": "Dark"
+    },
+    {
+     "level": 16,
+     "name": "Bullet Seed",
+     "type": "Grass"
+    },
+    {
+     "level": 19,
+     "name": "Double Hit",
+     "type": "Normal"
+    },
+    {
+     "level": 22,
+     "name": "Beat Up",
+     "type": "Dark"
+    },
+    {
+     "level": 25,
+     "name": "Hyper Fang",
+     "type": "Normal"
+    },
+    {
+     "level": 27,
+     "name": "Super Fang",
+     "type": "Normal"
+    },
+    {
+     "level": 29,
+     "name": "Encore",
+     "type": "Normal"
+    },
+    {
+     "level": 30,
+     "name": "Play Rough",
+     "type": "Fairy"
+    },
+    {
+     "level": 32,
+     "name": "Population Bomb",
+     "type": "Normal"
+    },
+    {
+     "level": 34,
+     "name": "Helping Hand",
+     "type": "Normal"
+    },
+    {
+     "level": 37,
+     "name": "Crunch",
+     "type": "Dark"
+    },
+    {
+     "level": 40,
+     "name": "Seed Bomb",
+     "type": "Grass"
+    },
+    {
+     "level": 43,
+     "name": "Copycat",
+     "type": "Normal"
+    },
+    {
+     "level": 46,
+     "name": "Thrash",
+     "type": "Normal"
+    }
+   ],
+   "tmhm": [
+    "Aerial Ace",
+    "After You",
+    "Agility",
+    "Attract",
+    "Baton Pass",
+    "Bite",
+    "Confide",
+    "Dig",
+    "Disarming Voice",
+    "Double Team",
+    "Double-Edge",
+    "Endure",
+    "Facade",
+    "Fake Tears",
+    "Feint",
+    "Fire Fang",
+    "Follow Me",
+    "Frustration",
+    "Giga Impact",
+    "Grass Knot",
+    "Hidden Power",
+    "Hyper Beam",
+    "Hyper Voice",
+    "Low Kick",
+    "Low Sweep",
+    "Mud Shot",
+    "Mud-Slap",
+    "Pounce",
+    "Protect",
+    "Rain Dance",
+    "Rest",
+    "Return",
+    "Round",
+    "Shadow Claw",
+    "Sleep Talk",
+    "Substitute",
+    "Sunny Day",
+    "Swagger",
+    "Swift",
+    "Switcheroo",
+    "Take Down",
+    "Taunt",
+    "Tera Blast",
+    "Thief",
+    "Thunder Fang",
+    "Thunder Wave",
+    "Tickle",
+    "Toxic",
+    "Trailblaze",
+    "U-Turn",
+    "Water Pulse"
+   ],
+   "egg": [],
+   "tutor": []
+  },
+  "gender": "Unknown",
+  "diet": "Omnivore",
+  "habitat": "Forest, Grassland, Urban",
+  "height": "3'3\" / 1.0m (Medium)",
+  "order": 16120,
+  "customArt": true,
+  "hidden": true
+ },
+ {
+  "name": "Mega Morpeko",
+  "baseStats": {
+   "hp": 6,
+   "atk": 13,
+   "def": 8,
+   "spatk": 9,
+   "spdef": 7,
+   "spd": 12
+  },
+  "types": [
+   "Electric",
+   "Dark"
+  ],
+  "capabilities": {
+   "overland": 7,
+   "sky": 0,
+   "swim": 4,
+   "levitate": 0,
+   "burrow": 0,
+   "highJump": 1,
+   "longJump": 1,
+   "power": 4,
+   "naturewalk": [
+    "Forest"
+   ],
+   "other": [
+    "Darkvision",
+    "Underdog",
+    "Zapper"
+   ]
+  },
+  "size": "Small",
+  "weightClass": 1,
+  "eggGroups": [
+   "Field",
+   "Fairy"
+  ],
+  "skills": {
+   "acrobatics": {
+    "dice": 3,
+    "mod": "+0"
+   },
+   "athletics": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "charm": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "combat": {
+    "dice": 4,
+    "mod": "+2"
+   },
+   "command": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "generalEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "medicineEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "occultEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "pokemonEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "technologyEd": {
+    "dice": 1,
+    "mod": "+0"
+   },
+   "focus": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "guile": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intimidate": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "intuition": {
+    "dice": 2,
+    "mod": "+0"
+   },
+   "perception": {
+    "dice": 3,
+    "mod": "+0"
+   },
+   "stealth": {
+    "dice": 4,
+    "mod": "+0"
+   },
+   "survival": {
+    "dice": 2,
+    "mod": "+0"
+   }
+  },
+  "abilities": {
+   "basic": [],
+   "advanced": [],
+   "high": []
+  },
+  "evolution": [
+   {
+    "stage": 1,
+    "name": "Morpeko",
+    "min": null
+   }
+  ],
+  "moves": {
+   "levelup": [
+    {
+     "level": 1,
+     "name": "Thunder Shock",
+     "type": "Electric"
+    },
+    {
+     "level": 1,
+     "name": "Tail Whip",
+     "type": "Normal"
+    },
+    {
+     "level": 1,
+     "name": "Aura Wheel",
+     "type": "Electric"
+    },
+    {
+     "level": 5,
+     "name": "Leer",
+     "type": "Normal"
+    },
+    {
+     "level": 10,
+     "name": "Power Trip",
+     "type": "Dark"
+    },
+    {
+     "level": 15,
+     "name": "Quick Attack",
+     "type": "Normal"
+    },
+    {
+     "level": 20,
+     "name": "Flatter",
+     "type": "Dark"
+    },
+    {
+     "level": 25,
+     "name": "Bite",
+     "type": "Dark"
+    },
+    {
+     "level": 30,
+     "name": "Spark",
+     "type": "Electric"
+    },
+    {
+     "level": 35,
+     "name": "Torment",
+     "type": "Dark"
+    },
+    {
+     "level": 40,
+     "name": "Agility",
+     "type": "Psychic"
+    },
+    {
+     "level": 45,
+     "name": "Bullet Seed",
+     "type": "Grass"
+    },
+    {
+     "level": 50,
+     "name": "Crunch",
+     "type": "Dark"
+    },
+    {
+     "level": 60,
+     "name": "Thrash",
+     "type": "Normal"
+    }
+   ],
+   "tmhm": [
+    "06 Toxic",
+    "10 Hidden Power",
+    "12 Taunt",
+    "17 Protect",
+    "21 Frustration",
+    "24 Thunderbolt",
+    "25 Thunder",
+    "27 Return",
+    "31 Brick Break",
+    "32 Double Team",
+    "41 Torment",
+    "42 Facade",
+    "44 Rest",
+    "45 Attract",
+    "46 Thief",
+    "48 Round",
+    "56 Fling",
+    "60 Quash",
+    "66 Payback",
+    "72 Volt Switch",
+    "73 Thunder Wave",
+    "87 Swagger",
+    "88 Sleep Talk",
+    "90 Substitute",
+    "93 Wild Charge",
+    "95 Snarl",
+    "97 Dark Pulse",
+    "100 Confide"
+   ],
+   "egg": [
+    "Charge",
+    "Fake Out",
+    "Parting Shot",
+    "Rapid Spin",
+    "Super Fang",
+    "Tickle"
+   ],
+   "tutor": [
+    "Aura Wheel (N)",
+    "Bullet Seed",
+    "Electroweb",
+    "Endure",
+    "Foul Play",
+    "Outrage",
+    "Seed Bomb",
+    "Stomping Tantrum",
+    "Super Fang",
+    "Swift",
+    "Thunder Punch",
+    "Uproar"
+   ]
+  },
+  "gender": "50% M / 50% F",
+  "diet": "Omnivore",
+  "habitat": "Forest",
+  "height": "1' 0\" / 0.3m (Small)",
+  "order": 16119,
   "customArt": true,
   "hidden": true
  }
