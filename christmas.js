@@ -105,6 +105,14 @@ function openXmasPanel(map){
         title:"Makes the three boss-fight encounters (and Santa) and places their tokens on the gate / Workshop / Great Hall maps"},
         "\u{1F385} Build the boss fight"),
       el("span",{class:"small muted"}, `${acts} / ${XMAS_BOSS.length} made · tuned easy`)));
+    /* the optional Zen Darmanitan fight, added to the run that is already going: ONLY that encounter + its (hidden) token,
+       nothing else is made or touched */
+    if(!encList().some(e => e.region === XMAS_REGION && e.xmasAct === 5))
+      body.append(el("div",{class:"inline",style:"gap:8px;align-items:center;margin:0 0 10px"},
+        el("button",{class:"btn-secondary",onclick:() => { xmasBuildBoss(5); draw(); },
+          title:"Adds just the Snow Guardian (a Zen Galarian Darmanitan, Lv 30, 2-bar Boss) with a hidden token on the main map. Existing encounters, tokens and catches are not touched."},
+          "\u2744 Add the Snow Guardian (Zen Darmanitan)"),
+        el("span",{class:"small muted"}, "only this one fight — safe mid-run")));
     const on = xmasModeOn(), stashed = xmasPlayerRows().filter(r => r.data.xmasStash).length;
     body.append(el("div",{class:"card",style:"margin:0 0 10px"},
       el("div",{class:"small",style:"margin-bottom:6px"}, on
@@ -415,11 +423,11 @@ function xmasBossEncounter(a){
 }
 /* creates whichever acts don't exist yet, and puts tokens on every act map that is on the site (run it again
    once the Workshop / Great Hall maps are added: missing tokens are filled in, nothing is doubled) */
-function xmasBuildBoss(){
+function xmasBuildBoss(onlyAct){
   ensureMapTokens();
   const byMap = cloud.mapTokens.data.byMap;
   let nEnc = 0, nTok = 0; const missing = new Set();
-  XMAS_BOSS.forEach(a => {
+  XMAS_BOSS.filter(a => !onlyAct || a.act === onlyAct).forEach(a => {
     let enc = encList().find(e => e.region === XMAS_REGION && e.xmasAct === a.act);
     if(!enc){ enc = xmasBossEncounter(a); encList().push(enc); nEnc++; }
     const map = xmasBossMap(a.room);
