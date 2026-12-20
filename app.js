@@ -8727,6 +8727,7 @@ function render(){
   renderSaleFloat();              // 💱 sell requests / offers waiting on this screen
   renderBlessingPops();           // everyone's float: the Blessings on the field and their uses left
   renderStrikePops();             // a player's own multi-roll Move: waiting on, or back from, the GM's count
+  try{ renderVorpalAsk(); }catch(e){ console.error(e); }   // 🗡 the Right Arm: "your attack landed — Vorpal Strike?"
   renderCallOverlay();            // the 📱 Codec while a call is on the line (and the top-bar 📱 itself)
   if(typeof contestRender==="function") try{ contestRender(); }catch(e){ console.error(e); }   // 🎀 contest dock + stage (contest.js)
   if(typeof stageRender==="function") try{ stageRender(); }catch(e){ console.error(e); }       // 🎭 the stage engine's dock (stage.js)
@@ -17697,11 +17698,68 @@ function corpseVorpalGo(t, rerender, saveFn){
       closeModal(); corpseRedraw(rerender);
     } });
 }
+/* The one place Vorpal Strike is paid and lands: spends the Daily, marks the target (until the start of the
+   holder's next turn) and the holder (till round end), logs it. Used by the GM's 💥 Apply button and by the
+   pop-up a player gets when the GM's Apply shows their hit landed. tg = { obj, tok, name }; me = holder's token. */
+async function corpseVorpalFire(A, tg, me){
+  if(!corpseSpend(A, "rightArm")) return false;
+  corpseTimedAdd(tg.obj, "vorpal", me ? { startOf: me.id } : {});
+  corpseTimedAdd(A, "vorpal", { roundEnd:true });
+  A.vorpalAsk = null;                                   // any pending question to the player is answered
+  try{ await commitTokenSource(tg.tok, { ally:true }); }catch(e){}
+  try{ if(me && me.link) await commitTokenSource(me, { ally:true }); else save(); }catch(e){}
+  logRoll({ kind:"feature", label:"Vorpal Strike (the Right Arm)", who:A.name || "", headline:`\u{1F5E1} ${tg.name} is Vorpal`,
+    lines:["one step more vulnerable to all damage until the start of the holder's next turn",
+           `${A.name || "The holder"} is one step more vulnerable too, until the round ends`] });
+  toast(`\u{1F5E1} Vorpal Strike \u2014 ${tg.name} is one step more vulnerable (and so is ${ownerLabel(A)})`);
+  try{ renderMap(); }catch(e){}
+  try{ renderVorpalAsk(); }catch(e){}
+  return true;
+}
+/* The player's side: the GM's 💥 Apply left `vorpalAsk` on the holder's sheet ("your attack hit these"), and this
+   float (bottom-left, over any tab) asks whether to spend the Daily. It lives 10 minutes, and goes the moment the
+   Daily is spent by anyone, the player says "Not now", or the Right Arm leaves. GMs never get it: they have the
+   button in the 💥 Apply results. */
+function renderVorpalAsk(){
+  const old = document.getElementById("vorpalAsk");
+  let T = null, ask = null;
+  try{ if(mode === "cloud" && !isGM()){ const ac = activeChar(); T = ac && ac.trainer; ask = T && T.vorpalAsk; } }catch(e){}
+  if(!ask || !Array.isArray(ask.targets) || !ask.targets.length || !hasCorpse(T, "rightArm")
+     || corpseUses(T, "rightArm").left <= 0 || Date.now() - (ask.at || 0) > 10 * 60 * 1000){
+    if(old) old.remove(); return;
+  }
+  if(old && old.dataset.aid === String(ask.id)) return;      // already showing this very question
+  const box = el("div",{id:"vorpalAsk"});
+  box.dataset.aid = String(ask.id);
+  box.style.cssText = "position:fixed;z-index:73;left:14px;bottom:14px;width:300px;max-width:calc(100vw - 28px);"
+    + "background:var(--panel);border:2px solid var(--accent);border-radius:10px;padding:10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.35)";
+  box.append(el("div",{style:"font-weight:800;margin-bottom:4px"}, "\u{1F5E1} Your attack landed \u2014 Vorpal Strike?"),
+    el("div",{class:"small muted",style:"margin-bottom:6px"},
+      "Right Arm, Daily, Free Action: one target hit becomes one step more vulnerable to all damage until the start of your next turn. "
+      + "You're one step more vulnerable too, until the round ends."));
+  ask.targets.forEach(x => {
+    const b = el("button",{class:"btn-secondary",style:"display:block;width:100%;margin:3px 0;padding:4px 8px;text-align:left"},
+      `\u{1F5E1} Use it on ${x.name}`);
+    b.onclick = async () => {
+      const map = currentMapForView() || activeMap();
+      const tok = map ? mapTokensFor(map.id).find(k => k.id === x.tid) : null;
+      const hp = tok ? tokenHp(tok) : null;
+      if(!tok || !hp || !hp.obj){ toast(`${x.name} isn't on this map any more`); return; }
+      b.disabled = true;
+      const ok = await corpseVorpalFire(T, { obj:hp.obj, tok, name:hp.name || x.name }, tokenForOwner(T));
+      if(!ok) b.disabled = false;
+    };
+    box.append(b);
+  });
+  box.append(el("button",{class:"linkbtn",style:"margin-top:4px",onclick:() => { T.vorpalAsk = null; save(); renderVorpalAsk(); }}, "Not now"));
+  if(old) old.replaceWith(box); else document.body.append(box);
+}
 /* 💥 Apply: the holder's attack just landed → a "Vorpal Strike" button per target hit (Daily, so one press
-   spends it and greys the rest). Same effect as the Gifts-tab button; this one is simply offered at the hit. */
+   spends it and greys the rest). Same effect as the Gifts-tab button; this one is simply offered at the hit.
+   When a player holds the Arm, their own screen gets the question too (renderVorpalAsk, via `A.vorpalAsk`). */
 function corpseVorpalOffer(A, atkTok, hits, out){
   if(!A || !out || !hits || !hits.length || !hasCorpse(A, "rightArm") || corpseUses(A, "rightArm").left <= 0) return;
-  const btns = [];
+  const btns = [], asks = [];
   hits.forEach(h => {
     if(!h || !h.t || h.t === atkTok || !h.br || h.br.mult === 0 || h.br.shielded) return;
     const hp = tokenHp(h.t); if(!hp || !hp.obj || hp.obj === A || hasStatus(hp.obj, "dead")) return;
@@ -17709,21 +17767,20 @@ function corpseVorpalOffer(A, atkTok, hits, out){
       title:"Right Arm, Daily Free Action: one target hit is one step more vulnerable until the start of your next turn. You are one step more vulnerable too, until the round ends."});
     b.textContent = `\u{1F5E1} ${ownerLabel(A)}'s Vorpal Strike \u2014 ${hp.name} one step more vulnerable (so is ${ownerLabel(A)} till round end)`;
     b.onclick = async () => {
-      if(!corpseSpend(A, "rightArm")) return;
-      corpseTimedAdd(hp.obj, "vorpal", atkTok ? { startOf: atkTok.id } : {});
-      corpseTimedAdd(A, "vorpal", { roundEnd:true });
-      try{ await commitTokenSource(h.t, { ally:true }); }catch(e){}
-      try{ if(atkTok && atkTok.link) await commitTokenSource(atkTok, { ally:true }); else save(); }catch(e){}
-      logRoll({ kind:"feature", label:"Vorpal Strike (the Right Arm)", who:A.name || "", headline:`\u{1F5E1} ${hp.name} is Vorpal`,
-        lines:["one step more vulnerable to all damage until the start of the holder's next turn",
-               `${A.name || "The holder"} is one step more vulnerable too, until the round ends`] });
-      toast(`\u{1F5E1} Vorpal Strike \u2014 ${hp.name} is one step more vulnerable (and so is ${ownerLabel(A)})`);
+      if(!(await corpseVorpalFire(A, { obj:hp.obj, tok:h.t, name:hp.name }, atkTok))) return;
       btns.forEach(x => { x.disabled = true; });
       b.textContent = `\u2714 ${hp.name} is Vorpal (Right Arm)`;
-      try{ renderMap(); }catch(e){}
     };
     btns.push(b); out.append(b);
+    asks.push({ tid: h.t.id, name: hp.name });
   });
+  /* …and ask the player too: park the question on the holder's own sheet, where their screen picks it up
+     (renderVorpalAsk). Only when the GM is the one applying and the holder is a player's character. */
+  if(asks.length && mode === "cloud" && isGM() && isTrainerOwner(A)){
+    A.vorpalAsk = { id: "va" + Date.now().toString(36), at: Date.now(), targets: asks.slice(0, 6) };
+    (async () => { try{ if(atkTok && atkTok.link) await commitTokenSource(atkTok, { ally:true }); else save(); }catch(e){} })();
+    out.append(el("div",{class:"small muted",style:"margin:2px 0"}, "\u{1F5E1} The player has been asked too \u2014 whichever of you answers first."));
+  }
 }
 /* ---- ✋ Left Arm: Destruction ---- */
 function corpseLeftArmGo(t, rerender, saveFn){
@@ -26623,6 +26680,26 @@ function ownerHPChange(o, n, opts){
   let next = old + n;
   if(n < 0 && !opts.raw) next = tempSoakSay(o, old, next);
   next = Math.min(max, Math.round(next));
+  /* A Boss (one bar per action) or a Swarm (one pool over several bars) never goes Knocked Out from a
+     single bar emptying: the loss is folded into the running total so it breaks the bar and carries
+     over, exactly like the map's setTokenHP does. Recoil, drain, Life Orb and every other caller of
+     this function used to write straight to currentHP and drop a Boss on its first bar. */
+  if(isBoss(o) && o.boss){
+    const barMax = bossBarMax(o), base = Math.max(0, (o.boss.curBar || 1) - 1) * barMax;
+    const was = base + old;
+    bossSetTotalHP(o, base + next);                           // first: an Injury shrinks the bars, so it has to come after
+    const nowBase = Math.max(0, (o.boss.curBar || 1) - 1) * barMax, nowHP = o.currentHP || 0;
+    if(n < 0) applyAutoInjury(o, old, next, undefined, !!opts.noMassive);   // Boss rule: only Massive Damage injures
+    applyAutoKO(o, o.currentHP || 0, o.currentHP || 0);       // a Boss is down only once its LAST bar empties
+    return (nowBase + nowHP) - was;
+  }
+  if(isSwarm(o)){
+    const barMax = pokeDerived(o).maxHP, base = Math.max(0, (o.swarm.mult || 1) - 1) * barMax;
+    const was = base + old;
+    swarmSetTotalHP(o, base + next);                         // (the map's setTokenHP doesn't KO a Swarm here either)
+    const nowBase = Math.max(0, (o.swarm.mult || 1) - 1) * barMax;
+    return (nowBase + (o.currentHP || 0)) - was;
+  }
   o.currentHP = next;
   if(n < 0) applyAutoInjury(o, old, next, undefined, !!opts.noMassive);
   applyAutoKO(o, old, next);
@@ -64504,9 +64581,29 @@ function tgtAoEOf(range){
   return { shape:a.shape, size:a.size, ranged: a.shape === "blast" && !/close\s*blast/i.test(r),
            friendly: /\bfriendly\b/i.test(r) };
 }
+/* "Mom?" never stands on the board: a hit Lázaro rolls through her is HIS on the map. So for aiming (Burst / Cone /
+   Line origin, the facing, a Friendly area's own side) the attacker is Lázaro's token — found from the sheet that
+   holds her Pokémon entry. null when the attacker isn't a "Mom?" or Lázaro has no token on this map. */
+function momAttackerToken(map, toks, P){
+  try{
+    if(!map || !P || mode !== "cloud" || !cloud.byId) return null;
+    const by = String(P.by || "").trim().toLowerCase();
+    const objOf = x => { try{ return (tokenLinked(x) || {}).obj || null; }catch(e){ return null; } };
+    for(const row of Object.values(cloud.byId)){
+      const d = row && row.data; if(!d || !Array.isArray(d.pokemon) || !d.trainer) continue;
+      const mom = d.pokemon.find(p => p && isMomSpecies(p.species)
+        && (p === P.attacker || (P.aid && p.id === P.aid)
+            || (!P.attacker && !P.aid && by && String(p.nickname || p.species || "").trim().toLowerCase() === by)));
+      if(!mom) continue;
+      return toks.find(x => x.link && !x.twinOf && objOf(x) === d.trainer) || null;
+    }
+  }catch(e){}
+  return null;
+}
 function tgtFindAttacker(map, P){
   if(!map || !P) return null;
   const toks = mapTokensFor(map.id);
+  { const lz = momAttackerToken(map, toks, P); if(lz) return lz; }       // "Mom?" attacks count as Lázaro's
   if(P.atkTokId){ const t = toks.find(x => x.id === P.atkTokId); if(t) return t; }
   const objOf = x => { try{ return (tokenLinked(x) || {}).obj || null; }catch(e){ return null; } };
   if(P.attacker){ const t = toks.find(x => x.link && !x.twinOf && objOf(x) === P.attacker); if(t) return t; }
