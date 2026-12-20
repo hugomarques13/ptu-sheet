@@ -11869,7 +11869,7 @@
       "naturewalk": [],
       "other": [
         "Darkvision",
-        "Mountable 1"
+        "Mountable 3"
       ]
     },
     "size": "Huge",
@@ -12632,5 +12632,257 @@
     "order": 16119,
     "customArt": true,
     "hidden": true
+  },
+  {
+    "name": "Craggeon",
+    "baseStats": {
+      "hp": 7,
+      "atk": 13,
+      "def": 11,
+      "spatk": 6,
+      "spdef": 10,
+      "spd": 7
+    },
+    "types": [
+      "Rock",
+      "None"
+    ],
+    "capabilities": {
+      "overland": 6,
+      "sky": 0,
+      "swim": 3,
+      "levitate": 0,
+      "burrow": 0,
+      "highJump": 1,
+      "longJump": 2,
+      "power": 4,
+      "naturewalk": [
+        "Mountain",
+        "Cave"
+      ],
+      "other": [
+        "Groundshaper",
+        "Tracker"
+      ]
+    },
+    "size": "Medium",
+    "weightClass": 4,
+    "eggGroups": [
+      "Field"
+    ],
+    "skills": {
+      "acrobatics": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "athletics": {
+        "dice": 5,
+        "mod": "+2"
+      },
+      "charm": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "combat": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "command": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "generalEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "medicineEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "occultEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "pokemonEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "technologyEd": {
+        "dice": 1,
+        "mod": "+0"
+      },
+      "focus": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "guile": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "intimidate": {
+        "dice": 3,
+        "mod": "+1"
+      },
+      "intuition": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "perception": {
+        "dice": 4,
+        "mod": "+2"
+      },
+      "stealth": {
+        "dice": 2,
+        "mod": "+0"
+      },
+      "survival": {
+        "dice": 3,
+        "mod": "+1"
+      }
+    },
+    "abilities": {
+      "basic": [
+        "Sturdy",
+        "Rock Head"
+      ],
+      "advanced": [
+        "Type Aura (Rock)",
+        "Sand Rush"
+      ],
+      "high": [
+        "Stonewall"
+      ]
+    },
+    "evolution": [
+      {
+        "stage": 1,
+        "name": "Eevee",
+        "min": null
+      },
+      {
+        "stage": 2,
+        "name": "Craggeon Hard Stone",
+        "min": null
+      }
+    ],
+    "moves": {
+      "levelup": [
+        {
+          "level": 5,
+          "name": "Sand Attack",
+          "type": "Ground"
+        },
+        {
+          "level": 9,
+          "name": "Rock Throw",
+          "type": "Rock"
+        },
+        {
+          "level": 13,
+          "name": "Quick Attack",
+          "type": "Normal"
+        },
+        {
+          "level": 17,
+          "name": "Bite",
+          "type": "Dark"
+        },
+        {
+          "level": 21,
+          "name": "Rock Tomb",
+          "type": "Rock"
+        },
+        {
+          "level": 25,
+          "name": "Bulldoze",
+          "type": "Ground"
+        },
+        {
+          "level": 29,
+          "name": "Rock Polish",
+          "type": "Rock"
+        },
+        {
+          "level": 33,
+          "name": "Stealth Rock",
+          "type": "Rock"
+        },
+        {
+          "level": 37,
+          "name": "Rock Slide",
+          "type": "Rock"
+        },
+        {
+          "level": 41,
+          "name": "Last Resort",
+          "type": "Normal"
+        },
+        {
+          "level": 45,
+          "name": "Head Smash",
+          "type": "Rock"
+        }
+      ],
+      "tmhm": [
+        "A4 Strength",
+        "05 Roar",
+        "06 Toxic",
+        "10 Hidden Power",
+        "11 Sunny Day",
+        "15 Hyper Beam",
+        "17 Protect",
+        "18 Rain Dance",
+        "21 Frustration",
+        "26 Earthquake",
+        "27 Return",
+        "28 Dig",
+        "30 Shadow Ball",
+        "32 Double Team",
+        "37 Sandstorm",
+        "39 Rock Tomb",
+        "42 Facade",
+        "44 Rest",
+        "45 Attract",
+        "48 Round",
+        "49 Echoed Voice",
+        "67 Retaliate",
+        "68 Giga Impact",
+        "69 Rock Polish",
+        "71 Stone Edge",
+        "75 Swords Dance",
+        "78 Bulldoze",
+        "80 Rock Slide",
+        "87 Swagger",
+        "88 Sleep Talk",
+        "90 Substitute",
+        "94 Rock Smash"
+      ],
+      "egg": [],
+      "tutor": [
+        "Body Slam",
+        "Covet",
+        "Double-Edge",
+        "Heal Bell",
+        "Helping Hand",
+        "Hyper Voice",
+        "Iron Head",
+        "Iron Tail",
+        "Last Resort",
+        "Mud-Slap",
+        "Rock Blast",
+        "Rollout",
+        "Sleep Talk",
+        "Snore",
+        "Superpower",
+        "Swift",
+        "Wide Guard",
+        "Work Up"
+      ]
+    },
+    "gender": "87.5% M / 12.5% F",
+    "diet": "Omnivore, Terravore",
+    "habitat": "Cave, Mountain, Desert",
+    "height": "3' 7\" / 1.1m (Medium)",
+    "order": 16121
   }
 ]

@@ -5614,5 +5614,13 @@
   "trigger": null,
   "target": null,
   "keywords": null
+ },
+ {
+  "name": "Stonewall",
+  "frequency": "Scene - Free Action",
+  "effect": "The user halves the damage it takes from the triggering Move. Until the end of the Scene, the user's next Physical Move that hits gets +10 Damage on its Damage Roll.",
+  "trigger": "The user is hit by a damaging Move",
+  "target": "The user",
+  "keywords": null
  }
 ]

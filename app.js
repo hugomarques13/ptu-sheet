@@ -2429,6 +2429,21 @@ function megaFormsFor(p){
 }
 /* `rerender` defaults to the party-Pokémon path (save()+refreshMon); the Encounters tab passes
    saveEnc()+renderEncounters() so a GM can Mega Evolve a wild/enemy Pokémon the same way. */
+/* A Mega is often a bigger Size category (Noivern Large -> Mega Noivern Huge). Token footprints are
+   only worked out when a token is placed, so after a Mega Evolution / revert every token linked to this
+   Pokémon, on every map, is re-fitted to its current species. */
+function resizeTokensForMon(p){
+  try{
+    const byMap = cloud.mapTokens?.data?.byMap; if(!byMap || !p) return;
+    let n = 0;
+    for(const id in byMap) (byMap[id] || []).forEach(t => {
+      const L = t.link; if(!L || L.monId !== p.id) return;
+      const want = (SIZE_TOKEN_SQUARES[getSpecies(p.species)?.size] || 1);
+      if(t.size !== want){ t.size = want; n++; }
+    });
+    if(n){ mapTokensSave(); try{ renderMap(); }catch(_){} }
+  }catch(e){ console.error("resizeTokensForMon", e); }
+}
 function megaEvolve(p, targetName, rerender){
   const sp = getSpecies(targetName); if(!sp || p.mega) return;
   const baseSp = getSpecies(p.species);
@@ -2455,6 +2470,7 @@ function megaEvolve(p, targetName, rerender){
   const m = pokeDerived(p).maxHP;
   if(p.currentHP!=null && p.currentHP>m) p.currentHP = m;
   if(rerender) rerender(); else { save(); refreshMon(p); }
+  resizeTokensForMon(p);
   // No evolution scene here on purpose (per the user): a Mega is a temporary in-battle transform
   // that reverts every End Scene, so a 6-second full-screen takeover every time is too much.
   toast(`Mega Evolved into ${sp.name}! ✨`+(megaAbility?` (Mega Ability: ${megaAbility})`:"")
@@ -2473,6 +2489,7 @@ function megaRevert(p, silent, rerender){
   const m = pokeDerived(p).maxHP;
   if(p.currentHP!=null && p.currentHP>m) p.currentHP = m;
   if(!silent){ if(rerender) rerender(); else { save(); refreshMon(p); } toast("Reverted from Mega Evolution"); }
+  resizeTokensForMon(p);
 }
 
 /* ===================================================================
@@ -8407,7 +8424,7 @@ function attachArtFallback(img, srcs, key){
 /* Homebrew species whose artwork ships in the repo itself (assets/species/<slug>.webp), so they
    render with no Storage-bucket upload needed. Bundled art is same-origin, costs no egress, and
    still lets the bucket + DB URLs trail behind as fallbacks. Drop a file in and add its slug here. */
-const LOCAL_SPECIES_ART = new Set(["dracosaur","arctosaur","dunklevish","raptozolt","iron-mach",
+const LOCAL_SPECIES_ART = new Set(["craggeon","dracosaur","arctosaur","dunklevish","raptozolt","iron-mach",
   "patrol-bot","security-bot","sentry-bot","enforcer","bulwark","arcjet","reboot",
   "mega-ninetales-alolan","mega-ceruledge","mega-meloetta-aria","mega-meloetta-pirouette",
   "mega-cacturne","mega-flygon","mega-krookodile","mega-hippowdon","mega-tinkaton","mega-typhlosion","mega-mismagius","mega-noivern","mega-morpeko","mega-maushold"]);
@@ -28639,6 +28656,9 @@ FEATURE_ACTIONS.push(
    ctx = { attacker?, by?, melee?, move? } rides in from the roll (and through the GM's feed).
 =================================================================== */
 const ABILITY_REACTIONS = [
+  /* 🧱 Stonewall (Craggeon): Scene, Free Action, Reaction to a damaging hit. The hit is already written when the button shows, so
+     "halve the damage" gives half of it back; the +10 on the next Physical Move is a one-shot buff the player spends in the roll window. */
+  { ab:"Stonewall",    trig:"hit", stonewall:true },
   { ab:"Flame Body",   trig:"hit", melee:true, att:{ status:"burned" } },
   { ab:"Poison Point", trig:"hit", melee:true, att:{ status:"poisoned" } },
   { ab:"Static",       trig:"hit", melee:true, att:{ status:"paralysis" } },
@@ -28725,6 +28745,23 @@ function reactionsFor(victim, attacker, ctx, br, felled){
 }
 function reactionEffectLines(x, victim, att, ctx, br){
   const r = x.row, lines = [];
+  if(r.stonewall){
+    const o = x.owner, dealt = Math.max(0, Math.round((br && br.final) || 0)), back = Math.floor(dealt / 2);
+    if(back > 0){
+      const gained = Math.max(0, br.injGained || 0);
+      if(gained) o.injuries = Math.max(0, (o.injuries || 0) - gained);            // the full hit's Injuries come off...
+      ownerHPChange(o, back, { raw:true });
+      let again = 0;                                                               // ...and the halved hit gets its own check (a marker may still be crossed)
+      if(br.hpBefore != null) again = applyAutoInjury(o, br.hpBefore, ownerHP(o), br.injuryStep) || 0;
+      if(gained || again) lines.push(again ? `Injuries: ${gained} removed, ${again} still earned by the halved hit` : `${gained} Injur${gained === 1 ? "y" : "ies"} from that hit removed`);
+      if(ownerHP(o) > 0 && hasStatus(o, "knockedOut")) o.statuses = (o.statuses || []).filter(k => k !== "knockedOut");   // it would not have gone down
+      lines.push(`halved: ${ownerLabel(o)} takes ${dealt - back} instead of ${dealt} (${back} HP back)`);
+    }
+    const nb = researchBuff(o, { key:"stonewall", name:"Stonewall", cat:"Ability", dur:"next Physical Move (this Scene)", once:true,
+      mods:{ dmg:10 }, note:"Stonewall: +10 Damage on your next Physical Move this Scene. Spend it on that roll." });
+    nb.only = "phys";
+    lines.push("+10 Damage on its next Physical Move this Scene");
+  }
   if(r.att){
     if(!att || !att.obj){ lines.push("the attacker isn't on this board — apply it by hand"); return lines; }
     const A = r.att, o = att.obj;
@@ -51841,6 +51878,7 @@ function openRefDetail(kind, name, owner, opts){
    Keep this in sync with pokeBaseStats, effectiveCS/abilityStatusCS, WEATHER_DEFS.abilityCS,
    effectiveMoveType, critThreshold, abilityDamageMods and abilityAccMods. */
 const AUTOMATED_ABILITIES = {
+  "stonewall":"A ⚡ Reaction button under the 💥 Apply result: halves the hit it just took (gives half the damage back) and grants +10 on its next Physical Move this Scene.",
   "huge power":"Base Attack doubled in this Pokémon's stats.",
   "pure power":"Base Attack doubled in this Pokémon's stats.",
   "adaptability":"+1 Damage Base on STAB moves in move rolls.",
@@ -63258,6 +63296,8 @@ function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, so
   if(cVuln) abNotes.push("Vorpal Strike: one step more vulnerable to all damage");
   if(cInv && !typeless) abNotes.push("Inverted (the Scales): its Weaknesses and Resistances are swapped");
   const soundproof = !!(sonic && owner && ownerHasAbility(owner, "Soundproof"));
+  let immuneWhy = soundproof ? "Soundproof" : "";            // names what made the hit do nothing, for the "immune (…)" tag
+  if(soundproof) abNotes.push(`Soundproof: immune to Sonic Moves \u2014 that is why the ${type || "Move"} hit does nothing (its Type has nothing to do with it)`);
   const defMods = owner ? defenseTypeMods(owner, { moldBreaker: !!atkMold }) : null;
   // an attacker-side effect may ignore immunity to this Type (Bone Wielder [Errata] vs Ground) —
   // that covers BOTH kinds of immunity: the Type chart's (Flying) and an Ability's (Levitate)
@@ -63286,9 +63326,11 @@ function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, so
        Corrosion: Poison damage reaches an immune target as if it were doubly resisted. */
     if(vulnStep > 0){ mult = ptuEffMult(-2 + vulnStep); abNotes.push("immunity ignored: doubly resisted, then one step more vulnerable"); }
     else if(corrosion && type === "Poison"){ mult = 0.25; abNotes.push("Corrosion: immune target takes damage as if doubly resisted"); }
-    else mult = 0;
+    else{ mult = 0;
+      const w = (defMods.why || []).find(t => new RegExp("immune to " + type + "\\b", "i").test(String(t)));
+      immuneWhy = w ? String(w).split(":")[0].trim() : "an Ability or item"; }
   }
-  else if(isDoorToken(token) && doorResist(token, type) === "immune" && !pierced) mult = 0;   // a door's own override
+  else if(isDoorToken(token) && doorResist(token, type) === "immune" && !pierced){ mult = 0; immuneWhy = "door"; }   // a door's own override
   else if(isBoatToken(token)){
     // Vehicles (house rule): always Super-Effective vs Fire/Electric/Ground, but a Levitate/Sky
     // vehicle is exempt from the Ground part. No other Type interaction — a boat carries no other
@@ -63360,7 +63402,11 @@ function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, so
   /* Sturdy [Errata] (Defensive): immune to Moves with the Execute keyword, and a single source of damage can't take more than
      50% of Max Hit Points. */
   const sturdyE = !!(owner && !atkMold && ownerAbilityNames(owner).some(n => String(n).toLowerCase() === "sturdy [errata]"));
-  if(sturdyE && execute && mult > 0){ mult = 0; abNotes.push("Sturdy: immune to Moves with the Execute keyword"); }
+  if(sturdyE && execute && mult > 0){ mult = 0; immuneWhy = "Sturdy"; abNotes.push("Sturdy: immune to Moves with the Execute keyword"); }
+  if(mult === 0 && !immuneWhy && !typeless){                  // a plain Type-chart immunity: name the Type(s) that cause it
+    const tys = (tokenDefTypes(token) || []).filter(t => t && t !== "None" && typeMultAgainst(type, [t], 0) === 0);
+    immuneWhy = tys.length ? `${tys.join("/")} Type` : "";
+  }
   /* Exploit (attacker Static): "Whenever you deal Super-Effective Damage to a target, that target
      treats your damage roll as if it were increased by +5." It is the DAMAGE ROLL that grows, so the
      +5 goes on before Defense comes off — and it can only be judged once effectiveness is known,
@@ -63407,7 +63453,7 @@ function tokenDamageBreakdown(token, { dmg, type, physical, defPlusSpd=false, so
            typeDR, typeDRFrom, final, drPool, drGone, exploit, drPaid, dmgUsed, seExtra, seFlat, seFlatAdd, chartUsed,
            atkMold:!!atkMold, drBonus,
            owner, defMods, swarmTgt, swarmStep, extraStep, formeAdj, formeTgt, pierced, tinted, tolerance: tolStep<0, furCoat: furActive,
-           rogueMega: rogueActive, overgrown, abNotes,
+           rogueMega: rogueActive, overgrown, abNotes, immuneWhy,
            // kept only so applyTokenDamage can re-run this same hit against a breached boat's passengers
            dmg, type:(typeless?"Typeless":type), aoe:!!aoe, pierceImmune:!!pierceImmune, pierceDR, atkTinted:!!atkTinted, atkExploit:!!atkExploit, atkMega:!!atkMega, atkDeicide:!!atkDeicide, defCSMode,
            /* War Aura (attacker): "they inflict Injuries at 25% HP Markers, and Massive Damage is
@@ -63494,7 +63540,10 @@ async function applyTokenDamage(token, br){
   const before = info0.cur, tempBefore = tempHPOf(info0.obj);
   // found-10: Shields, Substitute, Endure and the Type Coats get their say before any HP moves
   if(br.owner && coatsOnHit(br.owner, br, before)) await commitTokenSource(token);
+  const injBefore = (info0.obj && info0.obj.injuries) || 0;
   await setTokenHP(token, before - br.final, { injuryStep: br.injuryStep });
+  br.hpBefore = before;                                                            // Stonewall needs both to redo the Injuries for a halved hit
+  br.injGained = Math.max(0, ((tokenHp(token).obj || {}).injuries || 0) - injBefore);
   // read the result back rather than assuming `before - final`: Temporary Hit Points may have eaten
   // some or all of the hit on the way in, and the readout below has to say so
   br.tempSoaked = Math.max(0, tempBefore - tempHPOf(tokenHp(token).obj));
@@ -63556,7 +63605,7 @@ async function applyAbsorbTriggers(token, br){
 }
 /* one-line "N − Def = …, Type eff = …, − DR → final. HP a → b" breakdown, shared by both callers */
 function damageResultHTML(dmg, typeName, br, before){
-  const eff = br.typeless ? "typeless (no effectiveness)" : br.mult===0 ? "immune ×0"
+  const eff = br.typeless ? "typeless (no effectiveness)" : br.mult===0 ? `immune${br.immuneWhy ? ` (${esc(br.immuneWhy)})` : ""} ×0`
     : br.mult>1 ? `super-effective ×${br.mult}` : br.mult<1 ? `resisted ×${br.mult}` : "neutral ×1";
   let drTxt = "";
   if(br.dr  > 0) drTxt  = ` − ${br.dr} DR (${br.from.join(", ")})`;
