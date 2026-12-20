@@ -111,7 +111,10 @@ function openXmasPanel(map){
         ? `\u{1F384} The special is ON: ${stashed} player sheet${stashed === 1 ? "" : "s"} set aside. Their PC shows only Christmas catches, and the EXP you send can only go to those.`
         : "The special is off. Starting it sets every player's Pokémon (team, box) and stored EXP aside, so all they have is what they catch here."),
       el("button",{class:on ? "btn-secondary" : "btn-primary",onclick:() => { if(on ? xmasEnd() : xmasStart()) draw(); }},
-        on ? "\u{1F3C1} End the special (give everything back)" : "\u25B6 Start the special (take their Pokémon)")));
+        on ? "\u{1F3C1} End the special (give everything back)" : "\u25B6 Start the special (take their Pokémon)"),
+      xmasStuckMoms().length ? el("button",{class:"btn-secondary",style:"margin-left:8px",
+        title:"The special was started before Mom? was kept off the stash: put her back on Lázaro's sheet now",
+        onclick:() => { if(xmasReturnMoms()) draw(); }}, "\u{1F9E1} Return Mom? to the sheet") : ""));
     const list = el("div",{style:"display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto"});
     toks.forEach(t => list.append(el("div",{class:"inline",style:"gap:8px;align-items:center"},
       el("img",{src:t.doorImg,alt:"",style:"width:24px;height:24px;image-rendering:pixelated"
@@ -252,7 +255,7 @@ function openPresentMenu(token, map){
    🎄 CHRISTMAS MODE — the special's "your Pokémon were taken" switch (GM, in the 🎄 Special panel)
 
    Start: every PLAYER sheet (not the GM's NPCs, not the PC, not archived) has its whole roster — team, box
-   (the personal PC) and "Mom?" — and its unspent EXP pool moved into `data.xmasStash` {pokemon, xpPool, at},
+   (the personal PC) but NOT "Mom?", who stays on Lázaro's sheet — and its unspent EXP pool moved into `data.xmasStash` {pokemon, xpPool, at},
    leaving an empty sheet. Data, not a filter: every Feature, Order and picker in the app reads `c.pokemon`,
    so an empty array keeps the regular party out of ALL of them, where hiding screen by screen would leak.
    While it runs (`mapmeta.data.xmasMode.on`, synced to everyone):
@@ -269,18 +272,39 @@ function xmasModeOn(){ return mode === "cloud" && !!(cloud.mapMeta && cloud.mapM
 function xmasPlayerRows(){
   return Object.values(cloud.byId || {}).filter(r => isPlayerRow(r) && !charArchived(r.data));
 }
+function xmasIsMom(p){ return !!p && typeof isMomSpecies === "function" && isMomSpecies(p.species); }
+/* A special that was STARTED before "Mom?" was kept out of the stash still has her inside it: hand her back to the sheet
+   (the panel shows the button only while one is stuck there). Returns how many were moved. */
+function xmasStuckMoms(){
+  return xmasPlayerRows().filter(r => r.data.xmasStash && (r.data.xmasStash.pokemon || []).some(xmasIsMom));
+}
+function xmasReturnMoms(){
+  if(mode !== "cloud" || !cloud.isGM){ toast("Join the campaign as GM first"); return 0; }
+  let n = 0;
+  xmasStuckMoms().forEach(r => {
+    const d = r.data, st = d.xmasStash;
+    const moms = (st.pokemon || []).filter(xmasIsMom);
+    st.pokemon = (st.pokemon || []).filter(p => !xmasIsMom(p));
+    d.pokemon = (d.pokemon || []).concat(moms.filter(m => !(d.pokemon || []).some(p => p === m || (p.id && p.id === m.id))));
+    n += moms.length;
+    cloudUpsert(r).then(ok => { if(!ok) toast(`⚠ ${xmasRowLabel(r)} didn't sync — it'll reconcile on the next change`); });
+  });
+  if(n){ toast(`\u{1F384} Mom? is back on the sheet (${n})`); render(); }
+  return n;
+}
 function xmasRowLabel(r){ return `${r.data.name || "(unnamed)"} — ${r.owner_name || "?"}`; }
 function xmasStart(){
   if(mode !== "cloud" || !cloud.isGM){ toast("Join the campaign as GM first"); return false; }
   const rows = xmasPlayerRows().filter(r => !r.data.xmasStash);
   if(!rows.length){ toast("No player sheets to set aside"); return false; }
   if(!confirm("Start the Christmas special?\n\nThese sheets' Pokémon (team, box and all) and their unspent EXP are set aside until you end it:\n"
-    + rows.map(r => `• ${xmasRowLabel(r)} — ${(r.data.pokemon || []).length} Pokémon, ${r.data.trainer.xpPool || 0} EXP`).join("\n")
+    + rows.map(r => `• ${xmasRowLabel(r)} — ${(r.data.pokemon || []).filter(p => !xmasIsMom(p)).length} Pokémon, ${r.data.trainer.xpPool || 0} EXP`).join("\n")
     + "\n\nThe shared PC will show only what they catch in the special.")) return false;
   rows.forEach(r => {
     const d = r.data, t = d.trainer;
-    d.xmasStash = { pokemon:d.pokemon || [], xpPool:Math.max(0, t.xpPool || 0), at:Date.now() };
-    d.pokemon = []; t.xpPool = 0;
+    /* Lázaro's "Mom?" is not a Pokémon anyone took: she stays on the sheet (her own section) all through the special */
+    d.xmasStash = { pokemon:(d.pokemon || []).filter(p => !xmasIsMom(p)), xpPool:Math.max(0, t.xpPool || 0), at:Date.now() };
+    d.pokemon = (d.pokemon || []).filter(xmasIsMom); t.xpPool = 0;
     cloudUpsert(r).then(ok => { if(!ok) toast(`⚠ ${xmasRowLabel(r)} didn't sync — it'll reconcile on the next change`); });
   });
   ensureMapMeta(); cloud.mapMeta.data.xmasMode = { on:true, at:Date.now() }; mapMetaSave();
@@ -291,14 +315,15 @@ function xmasEnd(){
   if(mode !== "cloud" || !cloud.isGM){ toast("Join the campaign as GM first"); return false; }
   const rows = xmasPlayerRows().filter(r => r.data.xmasStash);
   if(!confirm("End the Christmas special?\n\nEach sheet gets its own Pokémon and EXP back; what they caught in the special joins their Box, and any Christmas EXP left over can only be spent on those Christmas Pokémon:\n"
-    + (rows.map(r => `• ${xmasRowLabel(r)} — ${(r.data.xmasStash.pokemon || []).length} back, ${(r.data.pokemon || []).length} Christmas Pokémon, ${r.data.trainer.xpPool || 0} Christmas EXP left`).join("\n") || "(no sheets were set aside)"))) return false;
+    + (rows.map(r => `• ${xmasRowLabel(r)} — ${(r.data.xmasStash.pokemon || []).length} back, ${(r.data.pokemon || []).filter(p => !xmasIsMom(p)).length} Christmas Pokémon, ${r.data.trainer.xpPool || 0} Christmas EXP left`).join("\n") || "(no sheets were set aside)"))) return false;
   rows.forEach(r => {
     const d = r.data, t = d.trainer, st = d.xmasStash;
-    const caught = (d.pokemon || []).map(p => { p.xmas = true; p.onTeam = false; return p; });
+    const moms = (d.pokemon || []).filter(xmasIsMom);                       // never set aside, so never "caught"
+    const caught = (d.pokemon || []).filter(p => !xmasIsMom(p)).map(p => { p.xmas = true; p.onTeam = false; return p; });
     const left = Math.max(0, t.xpPool || 0);
     if(left) t.xmasXpPool = Math.max(0, t.xmasXpPool || 0) + left;
     t.xpPool = Math.max(0, st.xpPool || 0);
-    d.pokemon = (st.pokemon || []).concat(caught);
+    d.pokemon = (st.pokemon || []).concat(moms, caught);
     delete d.xmasStash;
     cloudUpsert(r).then(ok => { if(!ok) toast(`⚠ ${xmasRowLabel(r)} didn't sync — it'll reconcile on the next change`); });
   });
