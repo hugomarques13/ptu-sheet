@@ -384,6 +384,14 @@ const XMAS_BOSS = [
   { act:4, room:"hall", name:"Santa (tied up)", ally:true,
     note:"The real Santa - a big old Delibird. Not an enemy: freed in Act III he fights for the party. Keep him out of the enemy initiative until then.",
     mons:[ { s:"Delibird", l:35, x:22, y:23, nick:"Santa" } ] },
+  /* an optional extra fight, not one of the three acts: its token starts hidden, the GM shows it wherever it fits */
+  { act:5, room:"gate", name:"The Snow Guardian (Zen Darmanitan)",
+    note:"Optional: a Galarian Darmanitan that has already gone Zen (Zen Snowed - Scene, Swift; it lapses at End Scene). Ice/Fire, 2-bar Boss, Lv 30. "
+      + "Zen Snowed lends it ICE PUNCH and FIRE PUNCH on the Move list until the Scene ends. Gorilla Tactics: once it triggers, it may only repeat Moves it has used this Scene. "
+      + "The token starts hidden - show it when the party reaches it. Breaking its first bar is the 'it wakes up' moment.",
+    mons:[ { s:"Darmanitan Zen Galarian", l:30, x:60, y:70, nick:"Snow Guardian", boss:2, hidden:true, zen:true,
+             abilities:["Gorilla Tactics","Zen Snowed"],
+             moves:["Icicle Crash","Avalanche","Ice Fang","Work Up","Taunt","Headbutt"] } ] },
 ];
 function xmasBossMap(room){
   const maps = (cloud.mapMeta && cloud.mapMeta.data && cloud.mapMeta.data.maps) || [];
@@ -395,6 +403,9 @@ function xmasBossEncounter(a){
   a.mons.forEach(m => {
     const p = makeWildMon(m.s, m.l);
     if(m.nick) p.nickname = m.nick;
+    if(m.abilities) p.abilities = m.abilities.slice();
+    if(m.moves) p.moves = m.moves.slice();
+    if(m.zen){ p.zenRest = true; zenGrantMoves(p); }          // already in Zen: its borrowed Moves are on the list too
     if(m.boss){ p.boss = { on:true, actions:m.boss, curBar:m.boss, baseInit:10, halfInjuryGiven:false, defaultCS:null }; p.currentHP = bossBarMax(p); }
     if(m.illusion){ const il = ensureIllusion(p), id = uid(); il.marks.push({ id, label:m.illusion, species:m.illusion }); il.as = id; }
     enc.mons.push(p);

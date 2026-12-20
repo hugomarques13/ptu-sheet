@@ -3914,8 +3914,8 @@ const ABILITY_ACTION_ROWS = {};
   /* Zen Snowed is Galarian Darmanitan's own printing of the same Ability (Ice Punch + Fire Punch) */
   addSelf(["zen mode [errata]", "zen snowed"], { icon:"\u262F", label:"Zen Mode", title:"Scene, Swift \u2014 change into Zen Mode forme for the rest of the Scene, with two extra Moves as if on its Move List",
     gate:p => !zenCapable(p) ? "only Darmanitan has a Zen forme" : zenIsZen(p) ? "already in Zen Mode" : "",
-    run:(p, done) => { const r = zenSwitchForme(p); p.zenRest = true;
-      done(`${r.from} \u2192 ${r.to} until End Scene \u2014 may use ${zenExtraMoves(p)} as if on its Move List`); } });
+    run:(p, done) => { const r = zenSwitchForme(p); p.zenRest = true; zenGrantMoves(p);
+      done(`${r.from} \u2192 ${r.to} until End Scene \u2014 ${zenExtraMoves(p)} added to its Move List until End Scene`); } });
   addSelf(["sprint [errata]"], { icon:"\u{1F4A8}", label:"Sprint", title:"Scene, Swift \u2014 after Sprinting: +2 Speed Combat Stages",
     run:(p, done) => { changeCS(p, "spd", 2); done("+2 Speed (and +2 Overland Speed by hand)"); } });
   addSelf(["stalwart"], { icon:"\u{1F9F1}", label:"Stalwart", title:"Scene, Reaction \u2014 after Massive Damage: +1 Attack, Sp.Atk, Defense and Sp.Def",
@@ -24802,6 +24802,24 @@ var ZEN_EXTRA = { "Darmanitan":"Flamethrower and Psychic", "Darmanitan Zen":"Fla
 function zenCapable(p){ return !!p && !!(ZEN_FORWARD[p.species] || ZEN_BACK[p.species]); }
 function zenIsZen(p){ return !!p && !!ZEN_BACK[p.species]; }
 function zenExtraMoves(p){ return (p && ZEN_EXTRA[p.species]) || "two extra Moves"; }
+/* the [Errata] / Zen Snowed borrowed Moves go onto the real Move list for the Scene (p.zenGranted remembers which were
+   NOT already known, so the Pokemon's own copy of Ice Punch is never taken away) */
+function zenGrantMoves(p){
+  if(!p) return [];
+  const names = zenExtraMoves(p).split(/\s+and\s+/).map(x => x.trim()).filter(x => moveByName.get(x.toLowerCase()));
+  if(!Array.isArray(p.moves)) p.moves = [];
+  const have = new Set(p.moves.map(m => moveKey(typeof m === "string" ? m : m && m.name)));
+  const add = names.filter(n => !have.has(moveKey(n)));
+  add.forEach(n => p.moves.push(n));
+  p.zenGranted = [...new Set([...(p.zenGranted || []), ...add])];
+  return names;
+}
+function zenRemoveMoves(p){
+  if(!p || !Array.isArray(p.zenGranted)) return;
+  const drop = new Set(p.zenGranted.map(moveKey));
+  if(Array.isArray(p.moves)) p.moves = p.moves.filter(m => !drop.has(moveKey(typeof m === "string" ? m : m && m.name)));
+  delete p.zenGranted;
+}
 function zenSwitchForme(p){
   const from = p.species, to = ZEN_FORWARD[from] || ZEN_BACK[from]; if(!to) return null;
   p.species = to; return { from, to };
@@ -24810,6 +24828,7 @@ function zenSwitchForme(p){
 function zenSceneEnd(o){
   if(!o) return;
   if(o.zenRest && ZEN_BACK[o.species]) o.species = ZEN_BACK[o.species];
+  zenRemoveMoves(o);
   delete o.zenRest; delete o.zenSwitched;
 }
 function gorillaOn(p){ return !!p && ownerBuffs(p).some(b => b && b.key === "gorilla-tactics"); }
