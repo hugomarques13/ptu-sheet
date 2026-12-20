@@ -8756,6 +8756,7 @@ function render(){
   renderSaleFloat();              // 💱 sell requests / offers waiting on this screen
   renderBlessingPops();           // everyone's float: the Blessings on the field and their uses left
   renderStrikePops();             // a player's own multi-roll Move: waiting on, or back from, the GM's count
+  try{ retireMixedSweeperEverywhere(); }catch(e){ console.error("Mixed Sweeper sweep", e); }
   try{ renderVorpalAsk(); }catch(e){ console.error(e); }   // 🗡 the Right Arm: "your attack landed — Vorpal Strike?"
   renderCallOverlay();            // the 📱 Codec while a call is on the line (and the top-bar 📱 itself)
   if(typeof contestRender==="function") try{ contestRender(); }catch(e){ console.error(e); }   // 🎀 contest dock + stage (contest.js)
@@ -22105,11 +22106,47 @@ const POKE_EDGE_DEFS = {
     onTake:(p)=>peGrantAbility(p,"Twisted Power"), onDrop:(p)=>peUngrantAbility(p,"Twisted Power"),
     live:()=>"half its Attack is added to Special Moves' damage and half its Sp.Atk to Physical Moves' — applied on every Damage Roll" },
 };
+/* "Mixed Sweeper is replaced with the following: Mixed Power" (Sept 2015 Playtest p.9). Mixed Power [9-15 Playtest] is
+   already automated (it grants Twisted Power), so the old Edge is shut and any copy is taken off, TP refunded. */
+const RETIRED_POKE_EDGES = /^Mixed Sweeper Rank \d$/;
+function retireMixedSweeperOn(list){
+  let n = 0;
+  (list || []).forEach(p => {
+    if(!p || !Array.isArray(p.pokeEdges)) return;
+    const gone = p.pokeEdges.filter(e => e && RETIRED_POKE_EDGES.test(e.name));
+    if(!gone.length) return;
+    p.pokeEdges = p.pokeEdges.filter(e => !gone.includes(e));
+    gone.forEach(e => { if(e.tp) tpRefund(p, e.tp, `${e.name} retired - replaced by Mixed Power (errata)`, {kind:"edge"}); n++; });
+    tpSync(p);
+  });
+  return n;
+}
+/* GM, once per page load: sweep every player sheet (team, box and any Christmas stash) and save the ones that changed */
+var mixedSweeperSwept = false;
+function retireMixedSweeperEverywhere(){
+  if(mixedSweeperSwept) return;
+  let total = 0;
+  if(mode === "cloud"){
+    if(!isGM() || !cloud.byId || !Object.keys(cloud.byId).length) return;
+    mixedSweeperSwept = true;
+    Object.values(cloud.byId).forEach(r => {
+      const d = r && r.data; if(!d || !d.trainer) return;
+      const n = retireMixedSweeperOn(d.pokemon) + retireMixedSweeperOn(d.xmasStash && d.xmasStash.pokemon);
+      if(n){ total += n; cloudUpsert(r); }
+    });
+  } else {
+    const c = typeof activeChar === "function" ? activeChar() : null; if(!c) return;
+    mixedSweeperSwept = true;
+    total = retireMixedSweeperOn(c.pokemon);
+    if(total) save();
+  }
+  if(total) toast(`Mixed Sweeper retired (errata: Mixed Power replaced it) - removed ${total} Edge${total===1?"":"s"}, Tutor Points refunded`);
+}
 /* Poké Edges in the order the book prints them (the DB's order), families only */
 function pokeEdgeNames(){
   const defs = new Set(Object.keys(POKE_EDGE_DEFS));
-  const out = (D.pokeEdges||[]).map(e=>e.name).filter(n=>defs.has(n));
-  Object.keys(POKE_EDGE_DEFS).forEach(n=>{ if(!out.includes(n)) out.push(n); });   // anything the DB lacks
+  const out = (D.pokeEdges||[]).map(e=>e.name).filter(n=>defs.has(n) && !RETIRED_POKE_EDGES.test(n));
+  Object.keys(POKE_EDGE_DEFS).forEach(n=>{ if(!out.includes(n) && !RETIRED_POKE_EDGES.test(n)) out.push(n); });   // anything the DB lacks
   return out;
 }
 function pokeEdgeArgText(e){
@@ -22126,6 +22163,7 @@ function peSafe(fn, fallback){ try{ const v = fn(); return v==null ? fallback : 
 /* why this Edge can't be taken right now — null when it can. GM 🔓 ignores prerequisites. */
 function pokeEdgeBlock(p, sp, name){
   const def = POKE_EDGE_DEFS[name]; if(!def) return "Not a Poké Edge this sheet knows";
+  if(RETIRED_POKE_EDGES.test(name)) return "Replaced by Mixed Power (Sept 2015 errata) - it can no longer be taken";   // not even with the GM unlock
   const taken = pokeEdgeCount(p, name), max = def.max || 1;
   if(taken >= max) return max>1 ? `Already taken ${taken}× (max ${max})` : "Already taken";
   if(p.unlocked) return null;                                    // 🔓 GM override: prerequisites off
@@ -23860,6 +23898,17 @@ function setMonLevel(p, lvl){
   if(tp) toast(tp>0 ? `+${tp} Tutor Point${tp===1?"":"s"} earned (Lv ${p.level})`
                     : `${-tp} Tutor Point${tp===-1?"":"s"} taken back (Lv ${p.level})`);
 }
+/* GM: "use their pool" on + Add XP / Spread EXP. Takes up to n out of the player's pool (Christmas EXP first, and only
+   for Christmas Pokémon); returns how much it really took. The EXP itself is still added in full by the caller. */
+var gmUsePool = false;
+function gmSpendPlayerPool(t, p, n){
+  if(!t || n <= 0) return 0;
+  let left = n;
+  if(p && p.xmas){ const x = Math.max(0, t.xmasXpPool||0), f = Math.min(x, left); if(f){ t.xmasXpPool = x - f; left -= f; } }
+  const have = Math.max(0, t.xpPool||0), f2 = Math.min(have, left);
+  t.xpPool = have - f2; left -= f2;
+  return n - left;
+}
 /* XP progress + quick "+ Add XP" (adding XP auto-levels the Pokémon) */
 function xpRow(p){
   const wrap = el("div",{style:"margin:8px 0"});
@@ -23872,6 +23921,11 @@ function xpRow(p){
   const addBox = el("input",{type:"number",placeholder:"+ XP",style:"width:84px"});
   const addXP = () => {
     const n=parseInt(addBox.value)||0; addBox.value=""; if(!n) return;
+    if(n>0 && t && isGM() && gmUsePool){                       // GM chose to spend the player's own EXP pool on it
+      const used = gmSpendPlayerPool(t, p, n);
+      toast(used >= n ? `\u{1F4B0} ${used} EXP taken from ${t.name || "the player"}'s pool`
+                      : `\u26A0 only ${used} EXP was in the pool - it is empty now; the full ${n} was still added`);
+    }
     if(n>0 && t && !isGM()){
       if(typeof t.xpPool!=="number") t.xpPool = 0;
       const xm = p.xmas ? Math.max(0, t.xmasXpPool||0) : 0;        // \u{1F384} leftover Christmas EXP goes first, on Christmas Pokémon only
@@ -23888,6 +23942,10 @@ function xpRow(p){
       atMax ? `Lv 100 (max) · ${p.xp} XP` : `Lv ${p.level} · ${toNext} XP to Lv ${p.level+1} (at ${nextMin})`),
     el("div",{class:"spacer"}),
     addBox,
+    isGM() && t ? el("label",{class:"inline",style:"gap:4px;font-weight:700",
+      title:"Spend the player's own EXP pool on this instead of giving it for free. Christmas EXP goes first on Christmas Pokémon."},
+      (() => { const c = el("input",{type:"checkbox"}); c.checked = gmUsePool; c.addEventListener("change",()=>{ gmUsePool = c.checked; }); return c; })(),
+      `use their pool (${(t.xpPool||0)}${p.xmas && t.xmasXpPool ? ` + \u{1F384}${t.xmasXpPool}` : ""})`) : "",
     el("button",{class:"btn-secondary",style:"padding:5px 12px",onclick:addXP},"+ Add XP"),
     el("button",{class:"btn-secondary",style:"padding:5px 12px",title:"share your EXP pool across all your Pokémon, with a preview of the Levels and Moves it buys",
       onclick:()=>openExpSpread(p.id)},"📊 Spread EXP")));
@@ -24116,6 +24174,11 @@ function openExpSpread(focusId, opts){
       if(p.level > was) ups.push(`${nameOf(p)} Lv ${p.level}`);
     });
     if(!gm){ if(typeof t[key] !== "number") t[key] = 0; t[key] = Math.max(0, t[key] - n); }
+    else if(gmUsePool){                                      // GM chose to spend the player's pool on this spread
+      const have = Math.max(0, t[key] || 0), used = Math.min(have, n);
+      t[key] = have - used;
+      if(used < n) toast(`\u26A0 only ${used} EXP was in the pool - it is empty now; the full ${n} was still given`);
+    }
     save(); closeModal(); render();
     toast(`Spread ${n} EXP` + (ups.length ? ` — ${ups.join(", ")} 🎉` : "")
       + (tp > 0 ? ` · +${tp} Tutor Point${tp===1?"":"s"} 🎓` : ""));
@@ -24123,6 +24186,10 @@ function openExpSpread(focusId, opts){
   const confirmBtn = el("button",{class:"btn-primary",onclick:confirm},"✓ Confirm");
   drawAll();
   modal({ title:opts.xmas ? "\u{1F384} Spread Christmas EXP" : "📊 Spread EXP", bodyNode:wrap, footNodes:[
+    gm ? el("label",{class:"inline",style:"gap:4px;font-weight:700;font-size:12px;margin-right:auto",
+      title:"Take the EXP out of the player's pool as well, instead of giving it for free"},
+      (() => { const c = el("input",{type:"checkbox"}); c.checked = gmUsePool; c.addEventListener("change",()=>{ gmUsePool = c.checked; }); return c; })(),
+      "use their pool") : "",
     el("button",{class:"btn-secondary",onclick:()=>{ rows.forEach(({p}) => plan.set(p.id, 0));
       wrap.querySelectorAll("input[type=number]").forEach(b => b.value = ""); drawAll(); }},"Reset"),
     el("button",{class:"btn-secondary",onclick:closeModal},"Cancel"),
@@ -47612,14 +47679,15 @@ function sendEXP(amount, rows, opts){
   rows = rows || expTargets();
   if(!rows.length){ toast("Nobody is ticked — pick who this EXP is for."); return false; }
   const give = amount > 0, n = Math.abs(amount);
-  if(!opts.quiet && !confirm(`${give?"Send":"Take back"} ${n} EXP ${give?"to":"from"} ${rows.length} sheet${rows.length===1?"":"s"}?\n\n`
+  const pk = opts.key === "xmasXpPool" ? "xmasXpPool" : "xpPool", pl = pk === "xmasXpPool" ? "\u{1F384} Christmas " : "";
+  if(!opts.quiet && !confirm(`${give?"Send":"Take back"} ${n} ${pl}EXP ${give?"to":"from"} ${rows.length} sheet${rows.length===1?"":"s"}?\n\n`
     + rows.map(r=>"• "+paydayWho(r)).join("\n"))) return false;
   let hit = 0;
   rows.forEach(r=>{
     normTrainer(r.data.trainer);
-    const t = r.data.trainer, before = t.xpPool||0;
-    t.xpPool = Math.max(0, before + amount);
-    if(t.xpPool === before) return;                  // taking back off an empty pool changes nothing
+    const t = r.data.trainer, before = t[pk]||0;
+    t[pk] = Math.max(0, before + amount);
+    if(t[pk] === before) return;                  // taking back off an empty pool changes nothing
     hit++;
     cloudUpsert(r).then(ok=>{ if(!ok) toast(`⚠ ${paydayWho(r)} didn't sync — it'll reconcile on the next change`); });
   });
@@ -47673,7 +47741,7 @@ function expCard(opts){
     if(!a){ toast("Type an amount first"); return; }
     const each = expSend.split ? Math.floor(a/targets.length) : a;
     if(each<=0){ toast("That splits down to nothing"); return; }
-    if(sendEXP(sign*each, targets, { over: expSend.split ? a-each*targets.length : 0 }) && opts.onSend) opts.onSend();
+    if(sendEXP(sign*each, targets, { over: expSend.split ? a-each*targets.length : 0, key: expSend.xmas ? "xmasXpPool" : "xpPool" }) && opts.onSend) opts.onSend();
   };
   const setAll = on => {
     rows.forEach((r,i)=>{ if(on) delete expSend.off[r.id]; else expSend.off[r.id] = true;
@@ -47689,6 +47757,9 @@ function expCard(opts){
     el("label",{class:"inline",style:"gap:4px;font-size:12px;font-weight:700",
       title:"house-rule bonus added on top of the amount when you Send (not on Take back) — shared with the 🧮 calculators"},
       "+", (()=>{ const b = expBonusInput(paint); b.style.width = "64px"; return b; })(), "% extra"),
+    el("select",{title:"which pool to change — the Christmas pool is the leftover EXP that only buys Levels for Christmas Pokémon",
+        onchange:e=>{ expSend.xmas = e.target.value === "x"; paint(); }},
+      el("option",{value:"n"},"regular pool"), el("option",{value:"x",selected:!!expSend.xmas},"\u{1F384} Christmas pool")),
     el("button",{class:"btn-primary",style:"padding:6px 12px",
       title:"add this much EXP (plus the extra %) to every ticked sheet's pool",onclick:()=>go(1)},"📤 Send"),
     el("button",{class:"btn ghost danger",style:"padding:6px 12px",
@@ -47711,7 +47782,8 @@ function expCard(opts){
     mid.append(el("div",{class:"small muted"},
       `Lv ${t.level||1} · ${Math.max(0, Math.min(TRAINER_XP_PER_LEVEL, t.xp||0))}/${TRAINER_XP_PER_LEVEL} to the next level`));
     line.append(cb, mid, el("div",{style:"font-weight:800;white-space:nowrap",
-      title:"unspent EXP sitting in this sheet's pool"}, `${t.xpPool||0} EXP`));
+      title:"unspent EXP sitting in this sheet's pool (and the Christmas pool, if it has any)"},
+      `${t.xpPool||0} EXP`, t.xmasXpPool ? ` \u00B7 \u{1F384} ${t.xmasXpPool}` : ""));
     card.append(line);
   });
   paint();
