@@ -3911,7 +3911,8 @@ const ABILITY_ACTION_ROWS = {};
         toast(`\u262F ${an} \u2014 ${r.from} \u2192 ${r.to}`);
       }, p.zenSwitched ? "changed this Scene" : null);
   };
-  addSelf(["zen mode [errata]"], { icon:"\u262F", label:"Zen Mode", title:"Scene, Swift \u2014 change into Zen Mode forme for the rest of the Scene, with two extra Moves as if on its Move List",
+  /* Zen Snowed is Galarian Darmanitan's own printing of the same Ability (Ice Punch + Fire Punch) */
+  addSelf(["zen mode [errata]", "zen snowed"], { icon:"\u262F", label:"Zen Mode", title:"Scene, Swift \u2014 change into Zen Mode forme for the rest of the Scene, with two extra Moves as if on its Move List",
     gate:p => !zenCapable(p) ? "only Darmanitan has a Zen forme" : zenIsZen(p) ? "already in Zen Mode" : "",
     run:(p, done) => { const r = zenSwitchForme(p); p.zenRest = true;
       done(`${r.from} \u2192 ${r.to} until End Scene \u2014 may use ${zenExtraMoves(p)} as if on its Move List`); } });
@@ -8278,7 +8279,9 @@ function slugify(name){
    DB and they all fell through to the pokéball. Regional forms already match ("arcanine-hisuian",
    "marowak-alolan"), so only the Mega prefix needs reordering. */
 /* pokemondb spells Terapagos' middle Forme "terastal"; our species entry is "Terastral". */
-const SPRITE_SLUG_FIX = { "terapagos-terastral":"terapagos-terastal" };
+const SPRITE_SLUG_FIX = { "terapagos-terastral":"terapagos-terastal",
+  /* pokemondb files Galarian Darmanitan as -galarian-standard / -galarian-zen (the plain slugs 404) */
+  "darmanitan galarian":"darmanitan-galarian-standard", "darmanitan zen galarian":"darmanitan-galarian-zen" };
 function spriteSlug(name){
   const fix = SPRITE_SLUG_FIX[String(name||"").trim().toLowerCase()];
   if(fix) return fix;
