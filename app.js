@@ -17697,6 +17697,34 @@ function corpseVorpalGo(t, rerender, saveFn){
       closeModal(); corpseRedraw(rerender);
     } });
 }
+/* 💥 Apply: the holder's attack just landed → a "Vorpal Strike" button per target hit (Daily, so one press
+   spends it and greys the rest). Same effect as the Gifts-tab button; this one is simply offered at the hit. */
+function corpseVorpalOffer(A, atkTok, hits, out){
+  if(!A || !out || !hits || !hits.length || !hasCorpse(A, "rightArm") || corpseUses(A, "rightArm").left <= 0) return;
+  const btns = [];
+  hits.forEach(h => {
+    if(!h || !h.t || h.t === atkTok || !h.br || h.br.mult === 0 || h.br.shielded) return;
+    const hp = tokenHp(h.t); if(!hp || !hp.obj || hp.obj === A || hasStatus(hp.obj, "dead")) return;
+    const b = el("button",{class:"btn-secondary",style:"padding:2px 8px;margin:3px 0",
+      title:"Right Arm, Daily Free Action: one target hit is one step more vulnerable until the start of your next turn. You are one step more vulnerable too, until the round ends."});
+    b.textContent = `\u{1F5E1} ${ownerLabel(A)}'s Vorpal Strike \u2014 ${hp.name} one step more vulnerable (so is ${ownerLabel(A)} till round end)`;
+    b.onclick = async () => {
+      if(!corpseSpend(A, "rightArm")) return;
+      corpseTimedAdd(hp.obj, "vorpal", atkTok ? { startOf: atkTok.id } : {});
+      corpseTimedAdd(A, "vorpal", { roundEnd:true });
+      try{ await commitTokenSource(h.t, { ally:true }); }catch(e){}
+      try{ if(atkTok && atkTok.link) await commitTokenSource(atkTok, { ally:true }); else save(); }catch(e){}
+      logRoll({ kind:"feature", label:"Vorpal Strike (the Right Arm)", who:A.name || "", headline:`\u{1F5E1} ${hp.name} is Vorpal`,
+        lines:["one step more vulnerable to all damage until the start of the holder's next turn",
+               `${A.name || "The holder"} is one step more vulnerable too, until the round ends`] });
+      toast(`\u{1F5E1} Vorpal Strike \u2014 ${hp.name} is one step more vulnerable (and so is ${ownerLabel(A)})`);
+      btns.forEach(x => { x.disabled = true; });
+      b.textContent = `\u2714 ${hp.name} is Vorpal (Right Arm)`;
+      try{ renderMap(); }catch(e){}
+    };
+    btns.push(b); out.append(b);
+  });
+}
 /* ---- ✋ Left Arm: Destruction ---- */
 function corpseLeftArmGo(t, rerender, saveFn){
   corpsePickModal(t, { title:"✋ Left Arm — Destruction", range:1, button:"✋ Touch",
@@ -64214,6 +64242,7 @@ function attackTargetWidget({ dmg, type, physical, pierceImmune=false, pierceDR=
     try{ dueOffer(ctx, hpHit, undoRec, out); }catch(e){ console.error("Equilibrium's Due", e); }
     /* THE HOLY CORPSE: somebody fell — a Heart nearby can stand an ally up, a Head can raise a foe's Pokémon */
     try{ corpseApplyOffers(stageHits, out); }catch(e){ console.error("Holy Corpse", e); }
+    try{ corpseVorpalOffer(A0, atkTok0, stageHits, out); }catch(e){ console.error("Vorpal offer", e); }   // the Right Arm
     if(typeof stageOnApply==="function") try{ await stageOnApply({ ctx, attacker:A0, atkTok:atkTok0, hits:stageHits, critExtra, dealt:dealtTotal, out }); }catch(e){ console.error(e); }   // 🎭 stage.js
     if(onDealt) onDealt(dealtTotal, chosen.length, drained ? drained.paid : null);   // drain / Recoil now have their real number
     undoBtn.style.display = "";                                 // …and offer to take it straight back
