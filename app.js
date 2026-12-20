@@ -2943,7 +2943,7 @@ function teraRevert(p, silent, rerender){
    Radiating ends with the Encounter too - but every path that ends a Scene, a fight or a life
    clears all of them, so they share one call. */
 function clearTypeShift(o){ if(o){ delete o.typeShift; delete o.radiate; } }
-function endSceneTypeState(o){ teraRevert(o, true); clearTypeShift(o); clearTypeMods(o); clearPending(o); clearCoats(o); clearLocks(o); clearEmbodiment(o); if(o){ delete o.cmdVers; delete o.stance; if(o.dmax) dynamaxEnd(o, null, true); } }
+function endSceneTypeState(o){ if(o){ delete o.sceneMoves; zenSceneEnd(o); iceFaceReset(o); } teraRevert(o, true); clearTypeShift(o); clearTypeMods(o); clearPending(o); clearCoats(o); clearLocks(o); clearEmbodiment(o); if(o){ delete o.cmdVers; delete o.stance; if(o.dmax) dynamaxEnd(o, null, true); } }
 
 /* ===================================================================
    TERASTALLIZATION - the controls, and everything Terapagos does with it
@@ -3770,9 +3770,12 @@ const ABILITY_ACTION_ROWS = {};
     run:(p, done) => done(`+${ownerHeal(p, hpTick(ownerMaxHP(p)))} HP`) });
   addSelf(["grass pelt [errata]"], { icon:"\u{1F33F}", label:"Grass Pelt", title:"Scene, Swift \u2014 two Ticks of Temporary HP",
     run:(p, done) => { const n = 2 * hpTick(ownerMaxHP(p)); gainTempHP(p, n); done(`+${n} Temp HP`); } });
-  addSelf(["ice face"], { icon:"\u{1F9CA}", label:"Ice Face", title:"Standard in Hail \u2014 two Ticks of Temporary HP",
+  addSelf(["ice face"], { icon:"\u{1F9CA}", label:"Ice Face", title:"Standard in Hail \u2014 two Ticks of Temporary HP (Eiscue grows its ice back)",
     gate:p => (wkey(p) === "hail" || wkey(p) === "snowy") ? "" : "needs Hail",
-    run:(p, done) => { const n = 2 * hpTick(ownerMaxHP(p)); gainTempHP(p, n); done(`+${n} Temp HP`); } });
+    run:(p, done) => {
+      const r = iceFaceGrant(p);                              // Eiscue: flags the pool as Ice Face's and swaps to Ice Face
+      if(r) return done(r.after ? `+${r.n} Temp HP \u2014 ${p.species === EISCUE_ICE ? "Ice Face" : "Noice Face"}` : "no Temporary HP gained");
+      const n = 2 * hpTick(ownerMaxHP(p)); gainTempHP(p, n); done(`+${n} Temp HP`); } });
   addSelf(["flare boost [errata]"], { icon:"\u{1F525}", label:"Flare Boost", title:"Scene, Swift \u2014 +3 Attack and Special Attack Combat Stages, only while Burned",
     gate:p => hasStatus(p, "burned") ? "" : "only while Burned",
     run:(p, done) => { changeCS(p, "atk", 3); changeCS(p, "spatk", 3); done("+3 Attack and Special Attack"); } });
@@ -3891,6 +3894,27 @@ const ABILITY_ACTION_ROWS = {};
     run:(p, done) => { researchBuff(p, { key:"flutter", name:"Flutter", cat:"Ability", dur:"until end of next turn", mods:{ eva:3 }, note:"+3 Evasion and cannot be Flanked." }); done("+3 Evasion"); } });
   addSelf(["gorilla tactics"], { icon:"\u{1F98D}", label:"Gorilla Tactics", title:"Scene, Swift \u2014 +10 to damage rolls for the Scene, but only Moves already used this Scene",
     run:(p, done) => { researchBuff(p, { key:"gorilla-tactics", name:"Gorilla Tactics", cat:"Ability", dur:"this Scene", mods:{ dmg:10 }, note:"+10 damage; locked to Moves already used this Scene." }); done("+10 damage for the Scene (locked to Moves already used)"); } });
+  /* ---- Darmanitan: Zen Mode (and the [Errata] one). The Pokémon becomes its Zen species, so Base Stats, Types,
+     Capabilities and artwork all follow; HP is 11 in both, so Hit Points don't move. ---- */
+  ABILITY_ACTION_ROWS["zen mode"] = (p, an, mk, redraw, persist) => {
+    const zen = zenIsZen(p);
+    return mk(zen ? "\u262F Leave Zen Mode" : "\u262F Enter Zen Mode",
+      "At-Will, Free \u2014 enter Zen Mode below 50% Hit Points; leave it at 50% or more. Only once per Scene.",
+      () => {
+        if(!zenCapable(p)){ toast("Zen Mode: only Darmanitan has a Zen forme"); return; }
+        if(p.zenSwitched){ toast("Zen Mode: already changed forme once this Scene"); return; }
+        const mx = ownerMaxHP(p) || 1, cur = p.currentHP == null ? mx : p.currentHP;
+        if(!zen && !(cur * 2 < mx)){ toast("Zen Mode: needs less than 50% Hit Points"); return; }
+        if(zen && cur * 2 < mx){ toast("Zen Mode: can only change back at 50% Hit Points or more"); return; }
+        const r = zenSwitchForme(p); p.zenSwitched = true;
+        (persist || save)(); redraw && redraw();
+        toast(`\u262F ${an} \u2014 ${r.from} \u2192 ${r.to}`);
+      }, p.zenSwitched ? "changed this Scene" : null);
+  };
+  addSelf(["zen mode [errata]"], { icon:"\u262F", label:"Zen Mode", title:"Scene, Swift \u2014 change into Zen Mode forme for the rest of the Scene, with two extra Moves as if on its Move List",
+    gate:p => !zenCapable(p) ? "only Darmanitan has a Zen forme" : zenIsZen(p) ? "already in Zen Mode" : "",
+    run:(p, done) => { const r = zenSwitchForme(p); p.zenRest = true;
+      done(`${r.from} \u2192 ${r.to} until End Scene \u2014 may use ${zenExtraMoves(p)} as if on its Move List`); } });
   addSelf(["sprint [errata]"], { icon:"\u{1F4A8}", label:"Sprint", title:"Scene, Swift \u2014 after Sprinting: +2 Speed Combat Stages",
     run:(p, done) => { changeCS(p, "spd", 2); done("+2 Speed (and +2 Overland Speed by hand)"); } });
   addSelf(["stalwart"], { icon:"\u{1F9F1}", label:"Stalwart", title:"Scene, Reaction \u2014 after Massive Damage: +1 Attack, Sp.Atk, Defense and Sp.Def",
@@ -6568,6 +6592,8 @@ function applyEndScene(c){
     delete p.manual3; delete p.eleven; // Duelist's Manual's 3-Momentum use is once per Scene; Expend Momentum's auto-11 is a one-fight promise
     delete p.critMoment;               // Critical Moment triples [Training] for a turn, not a Scene
     delete p.perseveranceUsed;         // Perseverance is once per Scene per Pokemon
+    iceFaceReset(p);                   // Eiscue's pool went with the Scene: back to its Ice Face for the next battle
+    delete p.sceneMoves; zenSceneEnd(p);   // Gorilla Tactics' "Moves used this Scene"; the [Errata] Zen Mode lapses, the original may switch again
     delete p.typeRefreshed;            // Type Refresh is once per target per Scene
     delete p.deepCold; delete p.simpleImp;             // both are once per Scene per creature
     delete p.hazardHit;                // Stealth Rock's once-per-Encounter memory (found-06)
@@ -11147,6 +11173,10 @@ function deathBanner(o, onLift){
    tab or a Map token. Like its neighbours it never save()s; the caller owns the store. */
 function shieldsDown(p){ return isMinior(p) && hasAbility(p, "Shields down"); }
 function applyShieldsDown(owner, newHP){
+  if(isEiscue(owner)){                                      // 🧊 Ice Face: the pool this hit left standing decides the Forme
+    const was = owner.species;
+    if(iceFaceSync(owner) && was === EISCUE_ICE) toast(`\u{1F9CA} Ice Face \u2014 ${ownerLabel(owner)}'s ice shatters: Noice Face`);
+  }
   if(!shieldsDown(owner) || typeof newHP !== "number") return null;
   const max = ownerMaxHP(owner);
   if(!max || newHP > max*0.5) return null;                 // not Bruised
@@ -11164,6 +11194,46 @@ function shieldsDownRevert(p){
   p.species = MINIOR_METEOR;
   return true;
 }
+
+/* ---------- Ice Face: Eiscue Ice <-> Eiscue Noice ----------
+   "The user begins the battle with two ticks of temporary hit points. As a Standard Action in Hail, they may gain two
+   ticks. ... While the user has Temporary Hit Points from this Feature, it is in Ice Face form, otherwise Noice Face."
+   `p.iceFaceTemp` marks that the pool is Ice Face's (a bigger pool from another source doesn't count: pools never
+   stack). The swap rides at every HP setter through applyShieldsDown, AFTER tempSoak has taken what it could. */
+var EISCUE_ICE = "Eiscue Ice", EISCUE_NOICE = "Eiscue Noice";
+function isEiscue(p){ return !!p && (p.species === EISCUE_ICE || p.species === EISCUE_NOICE); }
+function iceFaceOwn(p){ return isEiscue(p) && ownerAbilityNames(p).includes("ice face"); }
+/* put the right Forme on: Ice while Ice Face's own pool stands, Noice once it is gone. true when it changed. */
+function iceFaceSync(p){
+  if(!iceFaceOwn(p)) return false;
+  const live = !!p.iceFaceTemp && tempHPOf(p) > 0;
+  if(!live) delete p.iceFaceTemp;
+  const want = live ? EISCUE_ICE : EISCUE_NOICE;
+  if(p.species === want) return false;
+  p.species = want; return true;
+}
+/* two Ticks of Temporary HP from the Feature; returns { n, after } or null when it isn't an Ice Face Eiscue */
+function iceFaceGrant(p){
+  if(!iceFaceOwn(p)) return null;
+  const n = 2 * hpTick(ownerMaxHP(p)), before = tempHPOf(p);
+  const after = gainTempHP(p, n);
+  if(after >= n && (before < n || p.iceFaceTemp)) p.iceFaceTemp = true;      // the standing pool is the Feature's
+  iceFaceSync(p);
+  return { n, after };
+}
+/* the battle begins: every Eiscue on the board that has Ice Face puts its face on */
+async function iceFaceBattleStart(map){
+  let n = 0;
+  for(const t of combatTokens(map)){
+    const L = t.link ? tokenLinked(t) : null, o = L && !L.missing ? L.obj : null;
+    if(!o || !iceFaceOwn(o)) continue;
+    const r = iceFaceGrant(o);
+    if(r && r.after){ n++; try{ await commitTokenSource(t); }catch(e){} }
+  }
+  if(n) toast(`\u{1F9CA} Ice Face \u2014 ${n} Eiscue start${n === 1 ? "s" : ""} the battle with ${n === 1 ? "its" : "their"} ice on`);
+}
+/* a Scene or a day ends: the pool is gone and Eiscue shows its Ice Face again for the next battle */
+function iceFaceReset(p){ if(!isEiscue(p)) return; delete p.iceFaceTemp; if(iceFaceOwn(p)) p.species = EISCUE_ICE; }
 
 /* ---------- Schooling: the Solo <-> Schooling swap (see WISHIWASHI_SOLO up top) ----------
    Shields Down's activated cousin. Nothing here save()s - like applyAutoInjury/applyAutoKO/
@@ -24715,6 +24785,36 @@ function miniorColorControl(p, sp, onChanged){
    switch. The Stance goes back to Shield when the Scene ends (its default). */
 const STANCE_PREVIEW = new Set();      // Pokemon the roll window is showing in Sword Stance, not yet committed
 function isAegislash(p){ return !!p && /^aegislash\b/i.test(String(p.species||"")); }
+/* ---------- Darmanitan: Zen Mode + Gorilla Tactics ----------
+   Zen Mode is a species flip (Darmanitan <-> Darmanitan Zen, Galarian likewise): the species rows already carry the
+   Zen Base Stats, Types, Capabilities and artwork, and both have 11 base HP so nothing about Hit Points changes.
+   The original Zen Mode (At-Will, Free) needs under 50% HP to enter, 50%+ to leave, once per Scene (`p.zenSwitched`).
+   The [Errata] one (Scene, Swift) lasts to End Scene (`p.zenRest`) and grants two Moves as if on its list (said, not added).
+   Gorilla Tactics: `p.sceneMoves` remembers the Moves used this Scene; once the buff is on, moveLockReason refuses
+   anything not in it, and the Move that triggers it counts (and gets the +10, since it is applied before the roll). */
+var ZEN_FORWARD = { "Darmanitan":"Darmanitan Zen", "Darmanitan Galarian":"Darmanitan Zen Galarian" };
+var ZEN_BACK = { "Darmanitan Zen":"Darmanitan", "Darmanitan Zen Galarian":"Darmanitan Galarian" };
+var ZEN_EXTRA = { "Darmanitan":"Flamethrower and Psychic", "Darmanitan Zen":"Flamethrower and Psychic",
+                  "Darmanitan Galarian":"Ice Punch and Fire Punch", "Darmanitan Zen Galarian":"Ice Punch and Fire Punch" };
+function zenCapable(p){ return !!p && !!(ZEN_FORWARD[p.species] || ZEN_BACK[p.species]); }
+function zenIsZen(p){ return !!p && !!ZEN_BACK[p.species]; }
+function zenExtraMoves(p){ return (p && ZEN_EXTRA[p.species]) || "two extra Moves"; }
+function zenSwitchForme(p){
+  const from = p.species, to = ZEN_FORWARD[from] || ZEN_BACK[from]; if(!to) return null;
+  p.species = to; return { from, to };
+}
+/* End Scene: the [Errata] Zen Mode lapses; the original may change forme again */
+function zenSceneEnd(o){
+  if(!o) return;
+  if(o.zenRest && ZEN_BACK[o.species]) o.species = ZEN_BACK[o.species];
+  delete o.zenRest; delete o.zenSwitched;
+}
+function gorillaOn(p){ return !!p && ownerBuffs(p).some(b => b && b.key === "gorilla-tactics"); }
+function sceneMoveNote(p, m){
+  if(!p || !m || !m.name) return;
+  const k = moveKey(m.name); if(!Array.isArray(p.sceneMoves)) p.sceneMoves = [];
+  if(!p.sceneMoves.includes(k)) p.sceneMoves.push(k);
+}
 function hasStanceChange(p){ return isAegislash(p) && ownerHasAbility(p, "Stance Change"); }
 function inSwordStance(p){ return isAegislash(p) && (p.stance==="sword" || STANCE_PREVIEW.has(p)) && ownerHasAbility(p, "Stance Change"); }
 /* Sword Stance keeps its own uploaded photo (p.swordImage), like a Mega does, so a Blade picture never
@@ -28035,6 +28135,9 @@ function removeLock(o, id){ if(!o) return; o.locks = ownerLocks(o).filter(l => l
 const moveNameOf = x => String((x && x.name) || x || "").trim();
 /* "" when the Move may be used, else the reason */
 function moveLockReason(p, m){
+  /* Gorilla Tactics: once it is on, only Moves already used this Scene (the one that triggered it is among them) */
+  if(m && gorillaOn(p) && !(Array.isArray(p.sceneMoves) && p.sceneMoves.includes(moveKey(m.name))))
+    return `Gorilla Tactics \u2014 ${m.name} wasn't used earlier this Scene`;
   const ls = ownerLocks(p);
   if(m && moveKey(m.name) === "rest"){
     for(const an of ["Insomnia", "Vital Spirit"]) if(hasAbility(p, an)) return `${an} \u2014 it cannot use Rest`;
@@ -32286,6 +32389,16 @@ function openMoveRoll(p, m, sp, opts={}){
     relicSwap.txt = el("span",{}, `\u{1F3B5} Change to ${meloettaFormLabel(meloettaOther(p))} Forme after the song (Swift Action)`);
     body.append(el("label",{class:"inline small",style:"margin-top:8px;gap:6px;align-items:center;cursor:pointer"}, cb, relicSwap.txt));
   }
+  /* Gorilla Tactics (Scene, Swift, "the user uses a Move"): +10 to damage rolls for the Scene, INCLUDING this Move, but from
+     now on only Moves already used this Scene (this one counts). Unticked by default; the +10 goes on before the dice. */
+  const gorilla = (ownerAbilityNames(p).some(n => String(n).toLowerCase() === "gorilla tactics") && !gorillaOn(p) && abilityUse(p, "Gorilla Tactics").left !== 0)
+    ? { on:false, done:false } : null;
+  if(gorilla){
+    const cb = el("input",{type:"checkbox",onchange:e=>{ gorilla.on = e.target.checked; }});
+    gorilla.cb = cb;
+    gorilla.txt = el("span",{}, "\u{1F98D} Trigger Gorilla Tactics (Scene, Swift): +10 damage this Scene, including this Move \u2014 then only Moves already used this Scene");
+    body.append(el("label",{class:"inline small",style:"margin-top:8px;gap:6px;align-items:center;cursor:pointer"}, cb, gorilla.txt));
+  }
   if(crea.node) body.append(crea.node);
   /* Suppressed (Feb 2016 errata) locks the user down to At-Will Moves — the one thing Pressure
      actually does to a foe, so it has to be visible at the moment the Move is rolled. */
@@ -32798,7 +32911,18 @@ function openMoveRoll(p, m, sp, opts={}){
   modal({title: opts.viaMetronome ? `🎰 Metronome → ${m.name}` : `${m.name}`, bodyNode:body, footNodes:[
     m.effect? el("button",{class:"btn-secondary",onclick:()=>openRefDetail("move",m.name)},"Full text") : "",
     (typeof contestBattleAppealBtn==="function" ? contestBattleAppealBtn(p, m, sp) : ""),   // 🎀 Battle Contest: every Move also rolls Appeal
-    el("button",{class:"btn-primary",onclick:(ev)=>{ doRoll(ev); if(typeof contestAfterMoveRoll==="function") try{ contestAfterMoveRoll(p, m); }catch(e){ console.error(e); }
+    el("button",{class:"btn-primary",onclick:(ev)=>{
+      if(gorilla && gorilla.on && !gorilla.done){            // 🦍 on BEFORE the dice, so this Move gets the +10 too
+        const gu = abilityUse(p, "Gorilla Tactics");
+        if(gu.spend()){
+          gorilla.done = true; gorilla.cb.disabled = true;
+          researchBuff(p, { key:"gorilla-tactics", name:"Gorilla Tactics", cat:"Ability", dur:"this Scene", mods:{ dmg:10 }, note:"+10 damage; only Moves already used this Scene." });
+          sceneMoveNote(p, m);
+          gorilla.txt.textContent = "\u{1F98D} Gorilla Tactics is on: +10 damage this Scene, only Moves already used";
+          toast(`\u{1F98D} ${ownerLabel(p)} \u2014 Gorilla Tactics: +10 damage (this Move included)`); (opts.persist||save)();
+        } else { gorilla.cb.checked = false; gorilla.on = false; toast("Gorilla Tactics is already spent."); }
+      }
+      doRoll(ev); sceneMoveNote(p, m); if(typeof contestAfterMoveRoll==="function") try{ contestAfterMoveRoll(p, m); }catch(e){ console.error(e); }
       stanceCommit();
       if(relicSwap && relicSwap.on && !relicSwap.done && isMeloetta(p)){ relicSwap.done = true;
         const r = meloettaSwitch(p); if(r){ relicSwap.cb.disabled = true; relicSwap.txt.textContent = `\u{1F3B5} Changed to ${meloettaFormLabel(r.to)} Forme`; toast(`\u{1F3B5} ${ownerLabel(p)} \u2014 ${r.msg}`); (opts.persist||save)(); if(opts.rerender) opts.rerender(); } } }},"🎲 Roll dice"),   // 🎀 the Appeal pops up after the roll
@@ -59984,6 +60108,7 @@ async function toggleBattle(map){
     // previous fight's monsters shouldn't linger into a new one. Allies auto-rejoin as usual.
     meta.initRound = 1; meta.initSeq = 0; meta.initTurnId = null;
     combatTokens(map).forEach(t=>{ const k=tokenHp(t).kind; if(k!=="trainer" && k!=="pokemon") t.inInit = false; });
+    try{ await iceFaceBattleStart(map); }catch(e){ console.error("Ice Face", e); }   // 🧊 Eiscue begins the battle with its ice on
   } else {
     // the fight is over → everyone's turns have ended: turn & combat-long buffs, hand-set Combat
     // Stages, Volatile statuses, EOT cooldowns and the rest of endCombatCreature's list all go
