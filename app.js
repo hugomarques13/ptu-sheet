@@ -19881,6 +19881,7 @@ function addPokemon(){
 let monTab = "play";
 function renderMonEditor(root, p){
   const sp = getSpecies(p.species);
+  try{ if((mode !== "cloud" || canEditActive()) && pokeEdgeUpkeep(p)) save(); }catch(e){ console.error("Edge upkeep", e); }   // a Poké Edge lapses when its stat prerequisite does
 
   /* top row */
   const head = el("div",{class:"inline",style:"margin-bottom:10px"});
@@ -22099,10 +22100,10 @@ const POKE_EDGE_DEFS = {
       return (t && (t.features||[]).includes("Expand Horizons")) ? null
         : "Its Trainer needs the Mentor class and the Expand Horizons Feature"; },
     live:()=>"+3 Tutor Points, credited to the ledger (once per Pokémon, ever)" },
-  "Mixed Power [9-15 Playtest]": { tp:2, level:10, max:1, auto:true, need:peMixedNeed(5),
+  "Mixed Power [9-15 Playtest]": { tp:2, level:10, max:1, auto:true, need:peMixedNeed(5), keep:true,
     onTake:(p)=>peGrantAbility(p,"Twisted Power"), onDrop:(p)=>peUngrantAbility(p,"Twisted Power"),
     live:()=>"Twisted Power added to its Abilities — half its Attack rides on Special Moves and vice versa, applied on every Damage Roll" },
-  "Twisted Power [2-16 Playtest]": { tp:2, level:10, max:1, auto:true, need:peMixedNeed(5),
+  "Twisted Power [2-16 Playtest]": { tp:2, level:10, max:1, auto:true, need:peMixedNeed(5), keep:true,
     onTake:(p)=>peGrantAbility(p,"Twisted Power"), onDrop:(p)=>peUngrantAbility(p,"Twisted Power"),
     live:()=>"half its Attack is added to Special Moves' damage and half its Sp.Atk to Physical Moves' — applied on every Damage Roll" },
 };
@@ -22121,6 +22122,46 @@ function retireMixedSweeperOn(list){
   });
   return n;
 }
+/* An Edge whose prerequisite is a stat investment (`keep:true` in POKE_EDGE_DEFS) is lost the moment the Pokémon stops
+   meeting it - lowering Attack / Sp.Atk below the printed points takes Mixed Power with it (Twisted Power goes too, and its TP
+   come back). Edges the GM gave for free (e.free / 🔓) are never touched. Returns the number lost. Does not save. */
+function pokeEdgeUpkeep(p){
+  if(!p || !Array.isArray(p.pokeEdges) || !p.pokeEdges.length || p.unlocked) return 0;
+  const sp = getSpecies(p.species), lost = [];
+  p.pokeEdges.slice().forEach(e => {
+    const def = POKE_EDGE_DEFS[e.name];
+    if(!def || !def.keep || e.free || !def.need) return;
+    if(!peSafe(() => def.need(p, sp), null)) return;               // still meets it
+    p.pokeEdges = p.pokeEdges.filter(x => x !== e);
+    if(def.onDrop) peSafe(() => def.onDrop(p, sp, e), null);
+    if(e.tp) tpRefund(p, e.tp, `lost Poké Edge - ${pokeEdgeLabel(e)} (prerequisite no longer met)`, {kind:"edge"});
+    lost.push(e.name);
+  });
+  if(lost.length){ tpSync(p); toast(`\u{1F9EC} ${p.nickname || getSpecies(p.species)?.name || "Pokémon"} lost ${lost.join(", ")} - it no longer meets the prerequisites (Tutor Points refunded)`); }
+  return lost.length;
+}
+/* GM button: scan every player sheet NOW for Poké Edges whose stat prerequisite has lapsed (and any retired Mixed Sweeper),
+   remove them, save the sheets that changed, and say exactly who lost what. */
+function scanPokeEdgesNow(){
+  if(mode === "cloud" && !isGM()){ toast("Only the GM can run this scan"); return; }
+  const rows = mode === "cloud" ? Object.values(cloud.byId||{}).filter(r => r && r.data && r.data.trainer)
+                                : [ { data: activeChar(), local:true } ].filter(r => r.data);
+  const report = []; let checked = 0;
+  rows.forEach(r => {
+    const d = r.data, who = d.name || (r.owner_name || "a sheet"); let changed = false;
+    [ ...(d.pokemon || []), ...((d.xmasStash && d.xmasStash.pokemon) || []) ].forEach(p => {
+      checked++;
+      const before = (p.pokeEdges || []).map(e => e.name);
+      const n = retireMixedSweeperOn([p]) + pokeEdgeUpkeep(p);
+      if(n){ changed = true; const after = (p.pokeEdges || []).map(e => e.name);
+        report.push(`${who}: ${p.nickname || getSpecies(p.species)?.name || p.species} lost ${before.filter(x => !after.includes(x)).join(", ")}`); }
+    });
+    if(changed){ if(r.local) save(); else cloudUpsert(r); }
+  });
+  if(report.length) alert(`Poké Edge scan — ${report.length} Pokémon lost an Edge (Tutor Points refunded):\n\n${report.join("\n")}`);
+  toast(report.length ? `\u{1F9EC} Scan done: ${report.length} Pokémon lost an Edge` : `\u{1F9EC} Scan done: ${checked} Pokémon checked, every Poké Edge still meets its prerequisites`);
+  render();
+}
 /* GM, once per page load: sweep every player sheet (team, box and any Christmas stash) and save the ones that changed */
 var mixedSweeperSwept = false;
 function retireMixedSweeperEverywhere(){
@@ -22131,7 +22172,8 @@ function retireMixedSweeperEverywhere(){
     mixedSweeperSwept = true;
     Object.values(cloud.byId).forEach(r => {
       const d = r && r.data; if(!d || !d.trainer) return;
-      const n = retireMixedSweeperOn(d.pokemon) + retireMixedSweeperOn(d.xmasStash && d.xmasStash.pokemon);
+      const n = retireMixedSweeperOn(d.pokemon) + retireMixedSweeperOn(d.xmasStash && d.xmasStash.pokemon)
+              + (d.pokemon || []).reduce((a, m) => a + pokeEdgeUpkeep(m), 0);
       if(n){ total += n; cloudUpsert(r); }
     });
   } else {
@@ -22200,6 +22242,7 @@ function openPokeEdgePicker(p, sp){
 }
 function addPokeEdge(p, sp, name){
   const def = POKE_EDGE_DEFS[name]; if(!def) return;
+  if(RETIRED_POKE_EDGES.test(name)){ toast(`${name} was replaced by Mixed Power (errata) - it can't be taken`); return; }
   const free = !!p.unlocked;                                     // 🔓 GM override: nothing is charged
   const cost = def.tp || 0;
   if(!free && cost > tpLeft(p)){ toast(`${name} costs ${cost} Tutor Points (has ${tpLeft(p)}).`); return; }
@@ -47705,7 +47748,10 @@ function expCard(opts){
   const card = el("div",{class:"card"});
   const rows = moneySheetRows();
   const count = el("span",{class:"small muted"});
-  if(!opts.inModal) card.append(el("h3",{},"📤 Send EXP", count));
+  if(!opts.inModal) card.append(el("h3",{},"📤 Send EXP", count,
+    isGM() ? el("button",{class:"linkbtn",style:"margin-left:10px;font-size:12px",
+      title:"Check every player's Pokémon right now: a Poké Edge whose stat prerequisite no longer holds (Mixed Power with fewer than 5 points in Attack and Sp.Atk) is removed and its TP refunded",
+      onclick:scanPokeEdgesNow},"\u{1F9EC} Scan Poké Edges") : ""));
   card.append(el("div",{class:"small muted",style:"margin:-4px 0 10px"}, opts.note
     || "Hand out Experience whenever you like — a fight, a puzzle, a good scene. It lands in every ticked sheet's EXP pool and the player spends it on their Pokémon. (Trainer levels are separate — award those on the Trainer sheet.) Untick anyone who wasn't there."));
   if(!rows.length){ card.append(el("span",{class:"muted small"},"no player sheets in this campaign yet.")); return card; }
