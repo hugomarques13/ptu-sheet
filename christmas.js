@@ -323,7 +323,9 @@ function xmasEnd(){
     const left = Math.max(0, t.xpPool || 0);
     if(left) t.xmasXpPool = Math.max(0, t.xmasXpPool || 0) + left;
     t.xpPool = Math.max(0, st.xpPool || 0);
-    d.pokemon = (st.pokemon || []).concat(moms, caught);
+    /* one Mom?, always: if she is somehow in the stash AND on the sheet (the sheet's copy has this Christmas's EXP), keep the sheet's */
+    const back = (st.pokemon || []).filter(p => !(xmasIsMom(p) && moms.length));
+    d.pokemon = back.concat(moms, caught);
     delete d.xmasStash;
     cloudUpsert(r).then(ok => { if(!ok) toast(`⚠ ${xmasRowLabel(r)} didn't sync — it'll reconcile on the next change`); });
   });
