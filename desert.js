@@ -101,6 +101,7 @@ const desertPatrolSeed = pin => pin.patrolSeed || (pin.patrolSeed = (Math.random
 
 /* Turn a recipe into concrete specs for THIS party. Pure arithmetic — nothing is created here, so the
    marker can preview the result before anything is built. */
+const DESERT_SWARM_STAR = SWARM_MAX_MULT, DESERT_SWARM_HELP = SWARM_MAX_MULT, DESERT_BODIES_PER_PLAYER = 3;
 function desertScaleFight(f, st){
   const A = Math.max(1, st.A | 0), P = Math.max(1, st.P | 0);
   const TA = Math.max(1, (st.TA | 0) || Math.round(A / 2));
@@ -113,12 +114,29 @@ function desertScaleFight(f, st){
      with helpers for spice still go through it. */
   const rogueBars = Math.max(3, Math.min(6, P + 2));
   if(f.kind === "rogue") lead.forEach(m => { m.boss = rogueBars; });
-  const trainers = (f.trainers || []).map(t => Object.assign({}, t, { mons:(t.mons || []).map(m => Object.assign({}, m)) }));
-  const pool = f.pool || [];
+  const trainers = (f.trainers || []).map(t => Object.assign({}, t, { mons:(t.mons || []).map(m => Object.assign({}, m)) }, t.bench ? { bench:t.bench.map(m => Object.assign({}, m)) } : {}));
+  const pool = (f.pool || []).map(m => Object.assign({}, m));
+  /* NO SLOG (user, 2026-12-19, after the Tumbleweed fight: "the swarm had 9 turns but each turn could barely do any
+     damage, really just bloating the fight"). Then (same day): "i dont mind having a big swarm, as long as it can do
+     significant things on each of its turns". So a big Swarm is fine — what was wrong was that its acts were feeble.
+     Every Swarm now gets a real kit (desertSwarmKit: its strongest At-Will attacks, area ones first, STAB, plus stat
+     points in its attacking stat), so each of its N+1 acts matters. The caps below are therefore only a ceiling:
+       · SWARMS — DESERT_SWARM_STAR / DESERT_SWARM_HELP (both SWARM_MAX_MULT now; lower them to rein Swarms in).
+       · BODIES — never more than DESERT_BODIES_PER_PLAYER × players Pokémon on the foe side from auto-filling (a
+         Swarm is one body). Trainers used to bench-fill to six each (Fortress Hall: 7 authored → 17 Pokémon). The
+         Levels may then shift a little further (±12) to make up the ⚖ weight instead of adding turns. Authored
+         rosters bigger than the cap are left exactly as written. */
+  const swarmCap = f.kind === "swarm" ? DESERT_SWARM_STAR : DESERT_SWARM_HELP;
+  const capSwarm = m => { if(m.swarm && m.swarm > swarmCap) m.swarm = swarmCap; };
+  lead.forEach(capSwarm); pool.forEach(capSwarm);
+  trainers.forEach(t => { t.mons.forEach(capSwarm); (t.bench || []).forEach(capSwarm); });
+  const authored = lead.length + trainers.reduce((n, t) => n + t.mons.length, 0);
+  const bodyCap = Math.max(authored, DESERT_BODIES_PER_PLAYER * P);
   const maxPool = f.maxPool != null ? f.maxPool : pool.length;
   const extra = [];
-  const lvOf  = (m, s) => desertClamp(A + (m.off || 0) + s, 1, 100);
-  const tlvOf = (t, s) => desertClamp(TA + (t.off || 0) + Math.round(s / 2), 1, 50);
+  const lvOf  = (m, s) => desertClamp(A + (m.off || 0) + s, 1, 100);          // Pokémon cap 100 (user, 2026-12-19)
+  const tlvOf = (t, s) => t.level != null ? t.level                                // a FIXED Trainer Level (Medea, Lv 58 — the user's explicit exception to the cap)
+                                           : desertClamp(TA + (t.off || 0) + Math.round(s / 2), 1, TRAINER_MAX_LEVEL);   // Trainer cap 50 — never above it unless the user says so
   const mons = () => [...lead, ...extra, ...trainers.flatMap(t => t.mons)];
   // RAW Levels — this is what BUILDS the fight (adds helper bodies, shifts every Level together). Boss bars
   // and Mega stones don't change the roster, so steering stays blind to them on purpose.
@@ -148,16 +166,17 @@ function desertScaleFight(f, st){
       const p = pool[(extra.length + i) % pool.length];
       if(p.swarm && extra.some(x => x.s === p.s && x.swarm)) continue;          // a Swarm comes once
       if(!p.swarm && extra.filter(x => x.s === p.s).length >= 2) continue;       // anyone else, twice at most
+      if(p.boss && extra.some(x => x.s === p.s)) continue;                       // never a second copy of a Boss
       return p;
     }
     return null;
   };
-  while(extra.length < maxPool && base(0) < want){
+  while(extra.length < maxPool && mons().length < bodyCap && base(0) < want){
     const p = nextHelper(); if(!p) break;
     extra.push(Object.assign({}, p));
     if(base(0) > top){ extra.pop(); break; }
   }
-  for(let guard = 0; guard < 40 && trainers.length && base(0) < want; guard++){
+  for(let guard = 0; guard < 40 && trainers.length && base(0) < want && mons().length < bodyCap; guard++){
     const t = trainers.filter(t => !t.full && t.mons.length < 6).sort((x, y) => x.mons.length - y.mons.length)[0];
     if(!t) break;
     // the bench: its own list, else its own Pokémon again a Level lower — never a second Boss/Mega, at most two of a kind
@@ -174,7 +193,7 @@ function desertScaleFight(f, st){
   const growers = () => mons().filter(m => m.grow && m.swarm);
   // 2 · grow (or shrink) the Swarms toward the middle of the band
   for(let guard = 0; guard < 60 && base(0) < want; guard++){
-    const g = growers().filter(m => m.swarm < SWARM_MAX_MULT).sort((x, y) => x.swarm - y.swarm)[0];
+    const g = growers().filter(m => m.swarm < swarmCap).sort((x, y) => x.swarm - y.swarm)[0];
     if(!g) break;
     g.swarm++;
     if(base(0) > top){ g.swarm--; break; }
@@ -186,7 +205,7 @@ function desertScaleFight(f, st){
   }
   // 3 · shift every Level together — at most 8 either way, so nobody ends up wildly off the party's Level
   let shift = 0, best = Infinity;
-  const sMax = f.kind === "rogue" ? 0 : 8;          // a Rogue Mega keeps its own Level; its helpers are just spice
+  const sMax = f.kind === "rogue" ? 0 : (mons().length >= bodyCap && mons().length > authored && base(0) < want ? 12 : 8);          // a Rogue Mega keeps its own Level; its helpers are just spice
   for(let s = -sMax; s <= sMax; s++){ const d = Math.abs(base(s) - want); if(d < best){ best = d; shift = s; } }
   const total = eff(shift);
   return { A, TA, P, everyday, shift, total, rawTotal: base(shift), ratio: total / everyday,
@@ -198,8 +217,91 @@ function desertScaleFight(f, st){
 function desertMonSpec(m){
   const s = { s:m.s, lv:m.lv };
   ["nick","boss","mega","abil","moves","held","role","tutor","nature","image","megaImage","phases","size","rekindle"].forEach(k => { if(m[k] != null) s[k] = m[k]; });
-  if(m.swarm && m.swarm > 1) s.swarm = m.swarm;
+  if(m.swarm && m.swarm > 1){
+    s.swarm = m.swarm;
+    if(!s.moves){ const k = desertSwarmKit(m.s, m.lv); if(k.moves.length) s.moves = k.moves; if(k.stats) s.stats = k.stats; }
+  }
   return s;
+}
+/* A Swarm of Multiplier N acts N+1 times a round (the first free, the rest paid in Swarm Points: At-Will 1, EOT 2,
+   Scene 3, Daily 4), so what the swarm does with each act is the whole fight. makeWildMon hands a wild mon its six
+   latest level-up moves, which for a Bramblin is Rollout and Hex — fine for one mon, feeble ×9. A Swarm instead gets:
+   its strongest damaging moves (STAB, Damage Base, area shapes first because one act then hits the whole party,
+   At-Will favoured because every extra act is paid for in At-Will-sized change), and its stat points in the side
+   it attacks with. Authored `moves`/`stats` on the recipe always win. */
+function desertSwarmKit(name, lv){
+  const sp = getSpecies(name); if(!sp) return { moves:[] };
+  const types = (sp.types || []).map(t => String(t).toLowerCase());
+  const bs = sp.baseStats || {};
+  const phys = (bs.atk || bs.attack || 0) >= (bs.spatk || bs.spAtk || bs.specialAttack || 0);
+  const known = [];
+  speciesLevelupNames(sp, lv).forEach(nm => { if(!known.includes(nm)) known.push(nm); });
+  const score = mv => {
+    const db = +mv.damageBase || 0; if(!db) return 0;
+    const fq = String(mv.frequency || "").toLowerCase(), rg = String(mv.range || "");
+    let v = db * (types.includes(String(mv.type).toLowerCase()) ? 1.5 : 1) * ((mv.class === "Physical") === phys ? 1.2 : .8);
+    v *= fq.startsWith("at-will") ? 1.25 : fq.startsWith("eot") ? 1 : .9;
+    if(/burst|blast|cone|line|wave|field/i.test(rg) && !/1 target/i.test(rg)) v *= 1.25;
+    return v;
+  };
+  const ranked = known.map(nm => ({ nm, mv:moveByName.get(nm.toLowerCase()) })).filter(x => x.mv)
+    .map(x => Object.assign(x, { sc:score(x.mv) })).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc);
+  const moves = ranked.slice(0, 5).map(x => x.nm);
+  const total = Math.max(0, (lv | 0) + 10), at = phys ? "atk" : "spatk";
+  const share = { hp:.25, [at]:.4, spd:.2, def:.075, spdef:.075 };
+  const stats = {}; let used = 0;
+  Object.entries(share).forEach(([k, f]) => { stats[k] = Math.floor(total * f); used += stats[k]; });
+  stats[at] += total - used;
+  return { moves, stats };
+}
+/* ---------- Trainers that FIGHT (user, 2026-12-19: "they shouldn't just be meat shields that sit there and do nothing") ----------
+   A recipe Trainer with no classes/features/stats/moves is a name and a Level: on its turn there is nothing to press. Those
+   get a combat kit by archetype (picked from the name, or `kit:` on the recipe): stat points in the stats it fights with,
+   a weapon (modifies the Struggle Attack, Core p.286, and an Adept Weapon Move), Combat/Athletics ranks, and a few real
+   Moves — all statics and attacks, nothing the GM must remember to press (feedback-npc-build-principle). Authored Trainers
+   (gym leaders, rivals, Medea…) are never touched. */
+const DESERT_TRAINER_KITS = {
+  brawler:  { classes:["Martial Artist"], features:["Close Quarters Mastery", "Brawler"],
+              weapon:{ name:"Knuckle Wraps", category:"Small Melee", range:"Melee", dbMod:1, weaponMoveAdept:"Wounding Strike" },
+              moves:["Brick Break", "Rock Smash", "Cross Chop", "Bulk Up"], skills:{ combat:1, athletics:1 },
+              share:{ hp:.22, atk:.38, def:.12, spdef:.08, spd:.2 } },
+  marksman: { classes:["Marksman"], features:[],
+              weapon:{ name:"Hunting Rifle", category:"Long Range", range:"12m (min 4m)", dbMod:1, acMod:1, twoHanded:true, weaponMoveAdept:"Bullseye" },
+              moves:["Flash Cannon", "Swift", "Focus Energy", "Bullet Seed"], skills:{ combat:1, perception:0 },
+              share:{ hp:.2, atk:.34, def:.1, spdef:.12, spd:.24 } },
+  rogue:    { classes:["Ninja"], features:["Ninja", "Ninja's Arsenal", "Weightless Step", "Utility Drop"],
+              weapon:{ name:"Dagger", category:"Small Melee", range:"Melee", dbMod:1, weaponMoveAdept:"Cheap Shot" },
+              moves:["Night Slash", "Sucker Punch", "Poison Jab", "Double Team"], skills:{ combat:1, stealth:1, acrobatics:0 },
+              share:{ hp:.15, atk:.35, def:.05, spdef:.1, spd:.35 } },
+  mystic:   { classes:[], features:[],
+              weapon:{ name:"Focus Staff", category:"Short Range", range:"4m", dbMod:0, weaponMoveAdept:"Take Aim" },
+              moves:["Psychic", "Shadow Ball", "Energy Ball", "Calm Mind"], skills:{ focus:1, combat:0 },
+              share:{ hp:.2, spatk:.4, def:.1, spdef:.2, spd:.1 } },
+  ace:      { classes:["Ace Trainer"], features:[],
+              weapon:{ name:"Trainer's Baton", category:"Small Melee", range:"Melee", dbMod:1, weaponMoveAdept:"Wounding Strike" },
+              moves:["Tri Attack", "Swift", "Quick Attack", "Aura Sphere"], skills:{ combat:1, command:0 },
+              share:{ hp:.2, atk:.2, spatk:.2, def:.13, spdef:.13, spd:.14 } },
+};
+const DESERT_KIT_BY_NAME = [
+  [/pickpocket|sharp|thief|robber|burglar/i, "rogue"],
+  [/hunter|salvager|guard|medic|sniper/i, "marksman"],
+  [/hermit|pilgrim|keeper|oracle|seer|mystic/i, "mystic"],
+  [/tamer|ace trainer|trainer/i, "ace"],
+  [/bandit|outlaw|claim jumper|drifter|grunt|challenger|duellist|disciple|master|brawler/i, "brawler"],
+];
+function desertTrainerKit(t){
+  if((t.classes && t.classes.length) || (t.features && t.features.length) || t.stats || (t.moves && t.moves.length)) return {};   // authored — leave alone
+  const key = t.kit || (DESERT_KIT_BY_NAME.find(([re]) => re.test(t.name || "")) || [0, "ace"])[1];
+  const k = DESERT_TRAINER_KITS[key] || DESERT_TRAINER_KITS.ace;
+  const total = Math.max(0, (t.level | 0) + 10), stats = {}; let used = 0, top = null;
+  Object.entries(k.share).forEach(([s, f]) => { stats[s] = Math.floor(total * f); used += stats[s]; if(!top || f > k.share[top]) top = s; });
+  stats[top] += total - used;
+  const rank = n => ["Novice", "Adept", "Expert", "Master"][Math.max(0, Math.min(3, n))];
+  const base = (t.level | 0) >= 40 ? 3 : (t.level | 0) >= 25 ? 2 : 1;       // Adept → Expert → Master as the Trainer levels
+  const skills = {}; Object.entries(k.skills).forEach(([s, d]) => { skills[s] = rank(base + d - 1 + (s === "combat" ? 1 : 0)); });
+  const feats = k.features.filter(n => D.features.some(f => f.name === n));
+  return { classes:k.classes.slice(), features:feats, stats, skills, moves:k.moves.slice(),
+           weapons:[Object.assign({ equipped:true }, k.weapon)] };
 }
 function desertFightLines(f, sc){
   const out = [];
@@ -223,7 +325,8 @@ function desertBuildFight(f, st){
   enc.diffPerFoe = Math.max(1, ...sc.trainers.map(t => t.out || 2), 1);
   enc.desertFight = f.id;
   [...sc.lead, ...sc.extra].forEach(m => enc.mons.push(gauntletMon(desertMonSpec(m))));
-  sc.trainers.forEach(t => {
+  sc.trainers.forEach(t0 => {
+    const t = Object.assign({}, t0, desertTrainerKit(t0));   // a bare Trainer gets a combat kit; an authored one is untouched
     const tr = gauntletTrainer({ name:t.name, level:t.level, gender:t.gender,
       classes:t.classes, chosenType:t.chosenType, stats:t.stats, edges:t.edges, features:t.features, weapons:t.weapons,
       skills:t.skills, moves:t.moves,   // skills = Intro/Occult dice; moves = Moves the Trainer's Features teach (→ encMoves, e.g. Hidden Power)
